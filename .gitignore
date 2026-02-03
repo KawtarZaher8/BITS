@@ -3,7 +3,6 @@ build/
 dataroot/
 dataroot
 experiments/
-scripts/
 
 dist/
 *.egg-info/
