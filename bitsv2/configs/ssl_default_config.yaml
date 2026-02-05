@@ -74,7 +74,7 @@ ibot:
   mask_ratio_min_max:
   - 0.1
   - 0.5
-  separate_head: true
+  separate_head: false
   head_n_prototypes: 65536
   head_bottleneck_dim: 256
   head_nlayers: 3
