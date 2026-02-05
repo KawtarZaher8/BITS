@@ -89,12 +89,14 @@ def half_logdet(X):
     return torch.linalg.cholesky_ex(X)[0].diagonal().log().sum()
 
 class MCRLoss(DINOCenter):
-    def __init__(self, out_dim, expa_type=0, reduce_cov=0, eps=0.05, coeff=1, center=False, *args, **kwargs):
+    def __init__(self, out_dim, comp_loss="cosine", expa_type=0, reduce_cov=0, eps=0.05, coeff=1, expa_coeff=1, center=False, *args, **kwargs):
         super().__init__(out_dim, enable=center)
+        self.comp_loss = comp_loss
         self.eps = eps
         self.coeff = coeff
         self.expa_type = expa_type
         self.reduce_cov = reduce_cov
+        self.expa_coeff = expa_coeff
     
     def forward(self, student_feat_list, teacher_feat_list, no_diag=True, normalized=True):
         """
@@ -103,7 +105,7 @@ class MCRLoss(DINOCenter):
         # Convert lists of tensors to a single tensor for vectorized operations
         student_feat = torch.stack(student_feat_list) #ncrops,N,D
         teacher_feat = torch.stack(teacher_feat_list) #2,N,D
-        if not normalized:
+        if not normalized and self.comp_loss == "cosine":
             student_feat = F.normalize(student_feat, p=2, dim=-1)
             teacher_feat = F.normalize(teacher_feat, p=2, dim=-1)
         comp_loss, global_comp_loss = self.calc_compression(student_feat, teacher_feat, no_diag=no_diag)
@@ -112,18 +114,33 @@ class MCRLoss(DINOCenter):
                 expa_feat = student_feat[:len(teacher_feat)]
             case 1:  # center with teacher
                 expa_feat = (student_feat[:len(teacher_feat)] + teacher_feat) / 2
+        if not normalized and self.comp_loss == "bce":
+            student_feat = F.normalize(student_feat, p=2, dim=-1)
+            teacher_feat = F.normalize(teacher_feat, p=2, dim=-1)
         expa_loss = self.calc_expansion(expa_feat)
-        loss = - self.coeff * comp_loss - expa_loss
+        loss = - self.coeff * comp_loss - self.expa_coeff * expa_loss
         return loss, {"loss": loss.detach(), "comp_loss":-comp_loss.detach(), "global_comp_loss":-global_comp_loss.detach(), "expa_loss":expa_loss.detach()}
     
     def calc_compression(self, student_feat_list, teacher_feat_list, no_diag=True):
         """
         Compute compression loss between student and teacher features.
         """
-
-        # Compute cosine similarity for all pairs
-        comp_loss = 0
-        sim = (teacher_feat_list.unsqueeze(1)*student_feat_list.unsqueeze(0)).sum(-1).mean(-1)
+        
+        if self.comp_loss == "cosine":
+            # Compute cosine similarity for all pairs
+            sim = (teacher_feat_list.unsqueeze(1)*student_feat_list.unsqueeze(0)).sum(-1).mean(-1)
+        
+        if self.comp_loss == "bce":
+            teacher_targets = (teacher_feat_list > 0).to(dtype = teacher_feat_list.dtype).detach() #2,N,D
+            teacher_targets = teacher_targets.unsqueeze(1).expand(-1, len(student_feat_list), -1, -1) #2,ncrops,N,D
+            student_logits = student_feat_list.unsqueeze(0).expand(len(teacher_feat_list), -1, -1, -1) #2,ncrops,N,D
+            bce = F.binary_cross_entropy_with_logits(
+                        student_logits,
+                        teacher_targets,
+                        reduction="none",
+                    ).mean(dim=(-2, -1))
+            sim = -bce
+        
         # Mask out the diagonal elements where student and teacher operate on the same view
         #mask = torch.eye(len(teacher_feat_list), len(student_feat_list), dtype=torch.bool,device=cosine_sim.device).unsqueeze_(2)
         #sim = cosine_sim.masked_fill(mask, 0)
@@ -171,7 +188,7 @@ class DINOLoss(DINOCenter):
         self.len_teacher_output = None
         self.async_batch_center = None
         
-    def forward(self, student_output_list, teacher_out_softmaxed_centered_list, no_diag=False):
+    def forward(self, student_output_list, teacher_out_softmaxed_centered_list, no_diag=False, normalized=True):
         """
         Cross-entropy between softmax outputs of the teacher and student networks.
         """

@@ -290,7 +290,7 @@ class SimSSLMetaArch(nn.Module):
             # compute loss
             dino_crops_loss, dino_loss_dict = self.dino_loss(
                 student_global_cls_tokens_after_head.chunk(2) + student_local_cls_tokens_after_head.chunk(self.n_local_crops),
-                teacher_dino_softmaxed_centered_list.chunk(2), no_diag=True
+                teacher_dino_softmaxed_centered_list.chunk(2), no_diag=True, normalized=self.cfg.dino.head_normalize,
             )
             if self.dino_use_mcr:
                 dino_loss_dict = {"dino_mcr_"+k: v for k, v in dino_loss_dict.items()}

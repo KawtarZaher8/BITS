@@ -307,9 +307,9 @@ def do_train(cfg, model, resume=False):
             optimizer.train()
         if cfg.dino.use_mcr:
             mcr_coeff = mcr_coeff_schedule[iteration]
-            model.dino_loss.coeff = mcr_coeff
+            model.dino_loss.coeff = mcr_coeff # useless
             mcr_eps = mcr_eps_schedule[iteration]
-            model.dino_loss.eps = mcr_eps
+            model.dino_loss.eps = mcr_eps # useless
         if cfg.ibot.loss_weight >0:
             model.ibot_loss_weight = float(ibot_weight_schedule[iteration])
         if cfg.train.actions and (iteration % OFFICIAL_EPOCH_LENGTH==0):
