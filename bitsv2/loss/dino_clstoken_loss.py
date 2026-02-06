@@ -109,14 +109,14 @@ class MCRLoss(DINOCenter):
             student_feat = F.normalize(student_feat, p=2, dim=-1)
             teacher_feat = F.normalize(teacher_feat, p=2, dim=-1)
         comp_loss, global_comp_loss = self.calc_compression(student_feat, teacher_feat, no_diag=no_diag)
+        if not normalized and self.comp_loss == "bce":
+            student_feat = F.normalize(student_feat, p=2, dim=-1)
+            teacher_feat = F.normalize(teacher_feat, p=2, dim=-1)
         match self.expa_type:
             case 0:  # only compute expansion on global views
                 expa_feat = student_feat[:len(teacher_feat)]
             case 1:  # center with teacher
                 expa_feat = (student_feat[:len(teacher_feat)] + teacher_feat) / 2
-        if not normalized and self.comp_loss == "bce":
-            student_feat = F.normalize(student_feat, p=2, dim=-1)
-            teacher_feat = F.normalize(teacher_feat, p=2, dim=-1)
         expa_loss = self.calc_expansion(expa_feat)
         loss = - self.coeff * comp_loss - self.expa_coeff * expa_loss
         return loss, {"loss": loss.detach(), "comp_loss":-comp_loss.detach(), "global_comp_loss":-global_comp_loss.detach(), "expa_loss":expa_loss.detach()}
