@@ -4,5 +4,5 @@
 # found in the LICENSE file in the root directory of this source tree.
 
 from .dino_clstoken_loss import DINOLoss, MCRLoss
-from .ibot_patch_loss import iBOTPatchLoss, CosinePatchLoss
+from .ibot_patch_loss import iBOTPatchLoss, CosinePatchLoss, BCEPatchLoss
 from .koleo_loss import KoLeoLoss

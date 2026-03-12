@@ -67,6 +67,7 @@ def get_args_parser(add_help: bool = True):
         help="Output directory to save logs and checkpoints",
     )
     parser.add_argument("--track_wandb", action='store_true', help='logging with wandb')
+    parser.add_argument("--wandb_id", default=None, help='id to resume wandb logging')
     return parser
 
 
@@ -84,7 +85,8 @@ def build_schedulers(cfg):
         total_iters=cfg.optim["epochs"] * OFFICIAL_EPOCH_LENGTH,
         warmup_iters=cfg.optim["warmup_epochs"] * OFFICIAL_EPOCH_LENGTH,
         peak_iters=cfg.optim["peak_epochs"] * OFFICIAL_EPOCH_LENGTH,
-        start_warmup_value=cfg.optim["min_lr"],
+        # start_warmup_value=cfg.optim["min_lr"],
+        start_warmup_value=1.0e-6,
     )
     wd = dict(
         base_value=cfg.optim["weight_decay"],
@@ -290,6 +292,11 @@ def do_train(cfg, model, resume=False):
         if iteration > max_iter:
             return
 
+        # reset head
+        if cfg.train.recipe == "reset":
+            if iteration > cfg.train.resethead_epoch_start and iteration % (cfg.train.resethead_epoch_freq * OFFICIAL_EPOCH_LENGTH) == 0:
+                model.reset_head()
+
         mom = momentum_schedule[iteration]
         teacher_temp = teacher_temp_schedule[iteration]
         # apply schedules
@@ -407,8 +414,10 @@ def main(args):
     # ============ setup wandb ============
     if cfg.track_wandb and dist.is_main_process():
         runname = args.output_dir.rstrip('/').split('/')[-1]
-        # wandb.init(project="BITSv2", entity="kzaher-inria", name=runname, id="...", resume="must")
-        wandb.init(project="BITSv2", entity="kzaher-inria", name=runname)
+        if args.wandb_id:
+            wandb.init(project="BITSv2", entity="kzaher-inria", name=runname, id=args.wandb_id, resume="must")
+        else:
+            wandb.init(project="BITSv2", entity="kzaher-inria", name=runname)
         wandb.config.update(cfg)
 
     if dist.is_main_process():

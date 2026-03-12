@@ -9,7 +9,7 @@ import logging
 import torch
 from torch import nn
 
-from bitsv2.loss import MCRLoss, DINOLoss, CosinePatchLoss, iBOTPatchLoss, KoLeoLoss
+from bitsv2.loss import MCRLoss, DINOLoss, CosinePatchLoss, iBOTPatchLoss, KoLeoLoss, BCEPatchLoss
 from bitsv2.models import build_model_from_cfg
 from bitsv2.layers import DINOHead
 from bitsv2.utils.utils import has_batchnorms
@@ -97,7 +97,11 @@ class SimSSLMetaArch(nn.Module):
             assert max(cfg.ibot.mask_ratio_min_max) > 0, "please provide a positive mask ratio tuple for ibot"
             assert cfg.ibot.mask_sample_probability > 0, "please provide a positive mask probability for ibot"
             ibot_out_dim = (cfg.ibot.head_bottleneck_dim if cfg.dino.remove_last_layer else cfg.ibot.head_n_prototypes) if self.ibot_separate_head else dino_out_dim
-            self.ibot_patch_loss = CosinePatchLoss(ibot_out_dim, **cfg.ibot.mcr) if self.ibot_use_mcr else iBOTPatchLoss(ibot_out_dim)
+            if self.ibot_use_mcr:
+                if cfg.ibot.mcr.comp_loss == "cosine": self.ibot_patch_loss = CosinePatchLoss(ibot_out_dim, **cfg.ibot.mcr)
+                elif cfg.ibot.mcr.comp_loss == "bce":  self.ibot_patch_loss = BCEPatchLoss(ibot_out_dim, **cfg.ibot.mcr)
+            else:
+                self.ibot_patch_loss = iBOTPatchLoss(ibot_out_dim)
             if self.ibot_separate_head:
                 if cfg.ibot.remove_last_layer:
                     logger.info("OPTIONS -- IBOT -- remove last layer")
@@ -137,6 +141,13 @@ class SimSSLMetaArch(nn.Module):
         
         compiled_or_not = "" if cfg.compile else "not "
         logger.info(f"Student and Teacher are built: {cfg.student.arch} network {compiled_or_not}compiled.")
+
+    def reset_head(self):
+        self.student["dino_head"].apply(self.student["dino_head"]._init_weights)
+        self.teacher["dino_head"].load_state_dict(self.student["dino_head"].state_dict())
+        # if self.do_ibot and self.ibot_separate_head:
+        #     self.student["ibot_head"].apply(self.student["ibot_head"]._init_weights)
+        #     self.teacher["ibot_head"].load_state_dict(self.student["ibot_head"].state_dict())
 
     def forward(self, inputs):
         raise NotImplementedError
@@ -307,11 +318,12 @@ class SimSSLMetaArch(nn.Module):
         if do_ibot:
             # compute loss
             ibot_patch_loss = self.ibot_patch_loss.forward_masked(
-                    student_global_masked_patch_tokens_after_head,
-                    masked_teacher_ibot_softmaxed_centered,
-                    student_masks_flat=masks,
+                    student_global_masked_patch_tokens_after_head, # n_masked_patches, batch_size
+                    masked_teacher_ibot_softmaxed_centered, # n_masked_patches, batch_size
+                    student_masks_flat=masks, # batch_size * n_global_crops, n_patches_per_image
                     n_masked_patches=n_masked_patches,
-                    masks_weight=masks_weight,
+                    masks_weight=masks_weight, # n_masked_patches
+                    normalized=self.cfg.ibot.head_normalize,
                 )
 
             if self.ibot_use_mcr:

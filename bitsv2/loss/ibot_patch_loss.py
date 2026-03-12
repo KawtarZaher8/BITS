@@ -128,13 +128,16 @@ class CosinePatchLoss(PatchDINOCenter):
     def __init__(self, patch_out_dim, center=False, center_momentum=0.9, **kwargs):
         super().__init__(patch_out_dim, center, center_momentum)
     
-    def forward(self, student_patch_tokens, teacher_patch_tokens, student_masks_flat):
+    def forward(self, student_patch_tokens, teacher_patch_tokens, student_masks_flat, normalized=True):
         """
         Cross-entropy between softmax outputs of the teacher and student networks.
         student_patch_tokens: (B, N, D) tensor
         teacher_patch_tokens: (B, N, D) tensor
         student_masks_flat: (B, N) tensor
         """
+        if not normalized:
+            teacher_patch_tokens = F.normalize(teacher_patch_tokens, p=2, dim=-1)
+            student_patch_tokens = F.normalize(student_patch_tokens, p=2, dim=-1)
         loss = F.cosine_similarity(teacher_patch_tokens, student_patch_tokens, dim=-1)
         loss = torch.sum(loss * student_masks_flat.float(), dim=-1) / student_masks_flat.sum(dim=-1).clamp(min=1.0)
         comp_loss= -loss.mean()
@@ -147,7 +150,11 @@ class CosinePatchLoss(PatchDINOCenter):
         student_masks_flat,
         n_masked_patches=None,
         masks_weight=None,
+        normalized=True,
     ):
+        if not normalized:
+            teacher_patch_tokens_masked = F.normalize(teacher_patch_tokens_masked, p=2, dim=-1)
+            student_patch_tokens_masked = F.normalize(student_patch_tokens_masked, p=2, dim=-1)
         loss = F.cosine_similarity(teacher_patch_tokens_masked, student_patch_tokens_masked, dim=-1)
         if masks_weight is None:
             masks_weight = (
@@ -161,12 +168,54 @@ class CosinePatchLoss(PatchDINOCenter):
         comp_loss = -loss.sum() / student_masks_flat.shape[0]
         return comp_loss, {"comp_loss": comp_loss.detach()}
 
+
+class BCEPatchLoss(PatchDINOCenter):
+    def __init__(self, patch_out_dim, center=False, center_momentum=0.9, **kwargs):
+        super().__init__(patch_out_dim, center, center_momentum)
+    
+    def forward(self, student_patch_tokens, teacher_patch_tokens, student_masks_flat, normalized=False):
+        """
+        Binary Cross Entropy between outputs of the teacher (targets) and student (logits) networks.
+        student_patch_tokens: (B, N, D) tensor
+        teacher_patch_tokens: (B, N, D) tensor
+        student_masks_flat: (B, N) tensor
+        """
+        teacher_targets = (teacher_patch_tokens > 0).to(dtype = teacher_patch_tokens.dtype).detach()
+        loss = F.binary_cross_entropy_with_logits(student_patch_tokens, teacher_targets, reduction="none").mean(dim=-1)
+        loss = torch.sum(loss * student_masks_flat.float(), dim=-1) / student_masks_flat.sum(dim=-1).clamp(min=1.0)
+        comp_loss = loss.mean()
+        return comp_loss, {"comp_loss": comp_loss.detach()}
+
+    def forward_masked(
+        self,
+        student_patch_tokens_masked,
+        teacher_patch_tokens_masked,
+        student_masks_flat,
+        n_masked_patches=None,
+        masks_weight=None,
+        normalized=False,
+    ):
+        teacher_targets = (teacher_patch_tokens_masked > 0).to(dtype = teacher_patch_tokens_masked.dtype).detach()
+        loss = F.binary_cross_entropy_with_logits(student_patch_tokens_masked, teacher_targets, reduction="none").mean(dim=-1)
+        if masks_weight is None:
+            masks_weight = (
+                (1 / student_masks_flat.sum(-1).clamp(min=1.0))
+                .unsqueeze(-1)
+                .expand_as(student_masks_flat)[student_masks_flat]
+            )
+        if n_masked_patches is not None:
+            loss = loss[:n_masked_patches]
+        loss = loss * masks_weight
+        comp_loss = loss.sum() / student_masks_flat.shape[0]
+        return comp_loss, {"comp_loss": comp_loss.detach()}
+
+
 class iBOTPatchLoss(PatchDINOCenter):
     def __init__(self, patch_out_dim, student_temp=0.1, center_momentum=0.9, **kwargs):
         super().__init__(patch_out_dim, center_momentum)
         self.student_temp = student_temp
 
-    def forward(self, student_patch_tokens, teacher_patch_tokens, student_masks_flat):
+    def forward(self, student_patch_tokens, teacher_patch_tokens, student_masks_flat, **kwargs):
         """
         Cross-entropy between softmax outputs of the teacher and student networks.
         student_patch_tokens: (B, N, D) tensor
@@ -186,6 +235,7 @@ class iBOTPatchLoss(PatchDINOCenter):
         student_masks_flat,
         n_masked_patches=None,
         masks_weight=None,
+        **kwargs
     ):
         t = teacher_patch_tokens_masked
         s = student_patch_tokens_masked

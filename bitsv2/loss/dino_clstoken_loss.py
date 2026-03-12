@@ -118,8 +118,8 @@ class MCRLoss(DINOCenter):
             case 1:  # center with teacher
                 expa_feat = (student_feat[:len(teacher_feat)] + teacher_feat) / 2
         expa_loss = self.calc_expansion(expa_feat)
-        loss = - self.coeff * comp_loss - self.expa_coeff * expa_loss
-        return loss, {"loss": loss.detach(), "comp_loss":-comp_loss.detach(), "global_comp_loss":-global_comp_loss.detach(), "expa_loss":expa_loss.detach()}
+        loss = - self.coeff * comp_loss - expa_loss
+        return loss, {"loss": loss.detach(), "comp_loss":-comp_loss.detach(), "global_comp_loss":-global_comp_loss.detach(), "expa_loss":-expa_loss.detach()}
     
     def calc_compression(self, student_feat_list, teacher_feat_list, no_diag=True):
         """
@@ -173,6 +173,7 @@ class MCRLoss(DINOCenter):
         #loss =  torch.logdet(I + scalar * cov).sum()/2
         loss /= num_views
         loss *= (p+N*m)/(p*N*m) # the balancing factor gamma, you can also use the next line. This is ultimately a heuristic, so feel free to experiment.
+        loss *= self.expa_coeff
         # loss *= ((self.eps * N * m) ** 0.5 / p)
         return loss
 

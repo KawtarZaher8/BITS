@@ -63,11 +63,14 @@ dino:
   head_normalize: false
 ibot:
   use_mcr: true
+  mcr:
+    comp_loss: bce
   loss_weight: 1
   loss_weight_end: -1 # if end <= 0 -> no schedule, the ibot loss weight is cst
   separate_head: false # same head for simdinov2
   head_n_prototypes: 256 # not used as last layer is false
-  remove_last_layer: true # useless as same head 
+  remove_last_layer: true
+  head_normalize: false
 train:
   centering: none
 student:

@@ -1,7 +1,7 @@
 CONFIG="$1"
 EXPE="$2"
 
-torchrun --nnodes=1 --nproc_per_node=4 --master_port=29505 bitsv2/eval/knn.py \
+torchrun --nnodes=1 --nproc_per_node=4 --master_port=29506 bitsv2/eval/knn.py \
     --config-file ${CONFIG} \
     --pretrained-weights ${EXPE}/eval/training_125099/teacher_checkpoint.pth \
     --output-dir ${EXPE}/eval/training_125099/knn \

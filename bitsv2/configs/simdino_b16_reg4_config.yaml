@@ -62,6 +62,8 @@ dino:
   head_normalize: true
 ibot:
   use_mcr: true
+  mcr:
+    comp_loss: cosine
   loss_weight: 1
   loss_weight_end: -1 # if end <= 0 -> no schedule, the ibot loss weight is cst
   separate_head: false # same head for simdinov2
@@ -71,7 +73,7 @@ train:
   centering: none
 student:
   arch: vit_base
-  drop_path_rate: 0.3
+  drop_path_rate: 0.2
   layerscale: 0.1
 teacher:
   momentum_teacher: 0.9
