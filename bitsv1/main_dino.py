@@ -579,7 +579,7 @@ class MCRLoss(nn.Module):
                         teacher_targets,
                         reduction="none",
                     ).mean(dim=-1)
-        sim = -bce
+            sim = -bce
         ###################################################
         sim.view(-1, sim.shape[-1])[:: (len(student_feat_list) + 1), :].fill_(0)  # Trick to fill diagonal
         n_loss_terms = len(teacher_feat_list)* len(student_feat_list) - min(len(teacher_feat_list), len(student_feat_list))
