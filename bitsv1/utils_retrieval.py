@@ -255,21 +255,3 @@ def image_test_10crop(resize_size=256, crop_size=224):
     normalize
   ])
   return data_transforms
-
-def image_train_cifar(resize_size=256, crop_size=224):
-  normalize = transforms.Normalize(mean=[0.4914, 0.4822, 0.4465],
-                                   std=[0.2023, 0.1994, 0.2010])
-  return  transforms.Compose([
-        transforms.RandomCrop(32, padding=4),
-        transforms.RandomHorizontalFlip(),
-        transforms.ToTensor(),
-        normalize
-    ])
-
-def image_test_cifar(resize_size=256, crop_size=224):
-  normalize = transforms.Normalize(mean=[0.4914, 0.4822, 0.4465],
-                                   std=[0.2023, 0.1994, 0.2010])
-  return  transforms.Compose([
-        transforms.ToTensor(),
-        normalize
-    ])
