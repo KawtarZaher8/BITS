@@ -46,7 +46,7 @@ def get_args_parser():
 
     # Model parameters
     parser.add_argument('--arch', default='vit_small', type=str,
-        choices=['vit_tiny', 'vit_small', 'vit_base', 'xcit', 'deit_tiny', 'deit_small'] \
+        choices=['vit_tiny', 'vit_small', 'vit_base', 'vit_large', 'xcit', 'deit_tiny', 'deit_small'] \
                 + torchvision_archs,
         help="""Name of architecture to train. For quick experiments with ViTs,
         we recommend using vit_tiny or vit_small.""")
@@ -70,7 +70,7 @@ def get_args_parser():
                         help="""Dimensionality of the DINO head bottleneck dim (default: 256).""")
     parser.add_argument('--hidden_dim', default=2048, type=int, 
                         help="""Dimensionality of the DINO head hidden dim (default: 2048).""")
-    parser.add_argument('--train_recipe', default="bits", type=str, choices=['dino', 'simdino', 'bits'],
+    parser.add_argument('--train_recipe', default="bits", type=str, choices=['dino', 'simdino', 'bits', 'contrastive'],
         help="Which training recipe to use.")
     parser.add_argument('--reset', default=False, type=utils.bool_flag,
         help="False for BITS-fixed, True for BITS-reset.")
@@ -280,6 +280,10 @@ def train_dino(args):
             args.warmup_teacher_temp_epochs,
             args.epochs,
         ).cuda()
+    elif args.train_recipe == "contrastive":
+        dino_loss = ConLoss(
+            args.local_crops_number + 2,
+        )
     else:
         dino_loss = MCRLoss(
             args.local_crops_number + 2,  # total number of crops = 2 global crops + local_crops_number
@@ -408,6 +412,8 @@ def train_one_epoch(student, teacher, teacher_without_ddp, dino_loss, data_loade
             student_output = student(images)
             if args.train_recipe == "dino":
                 loss = dino_loss(student_output, teacher_output, epoch)
+            elif args.train_recipe == "contrastive":
+                loss = dino_loss(student_output, teacher_output)
             else:
                 loss, comp_loss, expa_loss = dino_loss(student_output, teacher_output)
 
@@ -552,7 +558,7 @@ class MCRLoss(nn.Module):
         if self.expa_type == 0: # only compute expansion on global views
             expa_loss = self.calc_expansion(student_feat[:len(teacher_feat)])
         elif self.expa_type == 1:
-            expa_loss = self.calc_expansion((student_feat[:len(teacher_feat)]+teacher_feat)/2)
+            expa_loss = self.calc_expansion((student_feat[:len(teacher_feat)]+teacher_feat)/2) #2,N,B
         loss = - self.coeff * comp_loss - expa_loss
         return loss, -comp_loss.detach(), -expa_loss.detach()
     
@@ -617,7 +623,41 @@ class MCRLoss(nn.Module):
         # loss *= (p+N*m)/(p*N*m)**(3/2)
         # loss *= (self.eps ** 0.5 / p ** 1.5)
         return loss
-    
+
+class ConLoss(nn.Module):
+    def __init__(self, ncrops):
+        super().__init__()
+        self.ncrops = ncrops # = 2 (global) + 10 (local)
+        self.criterion = utils.SupConLoss(tau=0.1)
+
+    def forward(self, student_feat, teacher_feat):
+        """
+        student_feat # ncrops, B, d
+        """
+        teacher_feat = teacher_feat.view(2, -1, teacher_feat.shape[-1])
+        student_feat = student_feat.view(self.ncrops, -1, student_feat.shape[-1])
+
+        student_feat = nn.functional.normalize(student_feat, dim=-1)
+        teacher_feat = nn.functional.normalize(teacher_feat, dim=-1)
+
+        teacher_feat = teacher_feat.detach()
+
+        total_loss = 0
+        n_loss_terms = 0
+        for iq, q in enumerate(teacher_feat):
+            for v in range(len(student_feat)):
+                if v == iq:
+                    # we skip cases where student and teacher operate on the same view
+                    continue
+                
+                loss = self.criterion(student_feat[v], q)
+                
+                total_loss += loss
+                n_loss_terms += 1
+        
+        total_loss /= n_loss_terms
+        return total_loss
+  
 
 class DataAugmentationDINO(object):
     def __init__(self, global_crops_scale, local_crops_scale, local_crops_number):
