@@ -15,8 +15,8 @@
 export PYTHON_ROOT=$SCRATCH_oyu/python311/install
 export PATH=$PYTHON_ROOT/bin:$PATH
 export LD_LIBRARY_PATH=$PYTHON_ROOT/lib:$LD_LIBRARY_PATH
-export PIP_CACHE_DIR=$PYTHON_ROOT/simdino_env/cache/
-source $PYTHON_ROOT/simdino_env/bin/activate
+export PIP_CACHE_DIR=$SCRATCH_oyu/python311/simdino_env/cache/
+source $SCRATCH_oyu/python311/simdino_env/bin/activate
 
 # ------------------------------------------------------------
 # CRITICAL: TorchInductor / Triton MUST use node-local /tmp
