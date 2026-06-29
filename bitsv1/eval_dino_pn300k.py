@@ -309,7 +309,7 @@ def eval_bits(args):
 
     # ============ load initialization weights when finetuning ... ============
     if args.init_weights:
-        state_dict = torch.load(args.init_weights)
+        state_dict = torch.load(args.init_weights, weights_only=False)
         if "teacher" in state_dict.keys():
             state_dict = state_dict["teacher"]
         state_dict = {k.removeprefix(f"_orig_mod."): v for k, v in state_dict.items() if k.startswith("_orig_mod.")}
