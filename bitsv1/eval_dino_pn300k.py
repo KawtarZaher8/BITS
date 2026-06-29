@@ -77,6 +77,7 @@ def get_args_parser():
                         help="""Dimensionality of the DINO head hidden dim (default: 2048).""")
     parser.add_argument('--train_recipe', default="bits", type=str, choices=['dino', 'simdino', 'bits', 'contrastive'],
         help="Which training recipe to use.")
+    parser.add_argument('--drop_path_rate', type=float, default=0.1, help="stochastic depth rate")
     
     # Others
     parser.add_argument('--batch_size_per_gpu', default=256, type=int, help='Per-GPU batch-size : number of distinct images loaded on one GPU.')
