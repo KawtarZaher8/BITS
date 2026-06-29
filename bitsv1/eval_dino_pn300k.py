@@ -16,12 +16,13 @@ import builtins
 import os
 import sys
 import datetime
+import itertools
 import time
 import math
 import json
 from pathlib import Path
 
-from collections import defaultdict
+from collections import defaultdict, deque
 
 import numpy as np
 import pandas as pd
@@ -76,71 +77,11 @@ def get_args_parser():
                         help="""Dimensionality of the DINO head hidden dim (default: 2048).""")
     parser.add_argument('--train_recipe', default="bits", type=str, choices=['dino', 'simdino', 'bits', 'contrastive'],
         help="Which training recipe to use.")
-    parser.add_argument('--reset', default=False, type=utils.bool_flag,
-        help="False for BITS-fixed, True for BITS-reset.")
-    parser.add_argument('--resethead_epoch_freq', default=10, type=int, 
-        help="Reset frequency (every reset_epoch_freq epochs).")
-    parser.add_argument('--resethead_epoch_start', default=0, type=int, 
-        help="Epoch to start resetting.")
-
-    # Temperature teacher parameters
-    parser.add_argument('--warmup_teacher_temp', default=0.04, type=float,
-        help="""Initial value for the teacher temperature: 0.04 works well in most cases.
-        Try decreasing it if the training loss does not decrease.""")
-    parser.add_argument('--teacher_temp', default=0.07, type=float, help="""Final value (after linear warmup)
-        of the teacher temperature. For most experiments, anything above 0.07 is unstable. We recommend
-        starting with the default value of 0.04 and increase this slightly if needed.""")
-    parser.add_argument('--warmup_teacher_temp_epochs', default=30, type=int,
-        help='Number of warmup epochs for the teacher temperature (Default: 30).')
-
-    # Training/Optimization parameters
-    parser.add_argument('--compile', type=utils.bool_flag, default=True, help="""Whether or not compile model.""")
-    parser.add_argument('--use_fp16', type=utils.bool_flag, default=True, help="""Whether or not
-        to use half precision for training. Improves training time and memory requirements,
-        but can provoke instability and slight decay of performance. We recommend disabling
-        mixed precision if the loss is unstable, if reducing the patch size or if training with bigger ViTs.""")
-    parser.add_argument('--weight_decay', type=float, default=0.04, help="""Initial value of the
-        weight decay. With ViT, a smaller value at the beginning of training works well.""")
-    parser.add_argument('--weight_decay_end', type=float, default=0.4, help="""Final value of the
-        weight decay. We use a cosine schedule for WD and using a larger decay by
-        the end of training improves performance for ViTs.""")
-    parser.add_argument('--clip_grad', type=float, default=3.0, help="""Maximal parameter
-        gradient norm if using gradient clipping. Clipping with norm .3 ~ 1.0 can
-        help optimization for larger ViT architectures. 0 for disabling.""")
-    parser.add_argument('--batch_size_per_gpu', default=64, type=int,
-        help='Per-GPU batch-size : number of distinct images loaded on one GPU.')
-    parser.add_argument('--epochs', default=100, type=int, help='Number of epochs of training.')
-    parser.add_argument('--freeze_last_layer', default=1, type=int, help="""Number of epochs
-        during which we keep the output layer fixed. Typically doing so during
-        the first epoch helps training. Try increasing this value if the loss does not decrease.""")
-    parser.add_argument("--lr", default=0.0005, type=float, help="""Learning rate at the end of
-        linear warmup (highest LR used during training). The learning rate is linearly scaled
-        with the batch size, and specified here for a reference batch size of 256.""")
-    parser.add_argument("--warmup_epochs", default=10, type=int,
-        help="Number of epochs for the linear learning-rate warm up.")
-    parser.add_argument('--min_lr', type=float, default=1e-6, help="""Target LR at the
-        end of optimization. We use a cosine LR schedule with linear warmup.""")
-    parser.add_argument('--optimizer', default='adamw', type=str,
-        choices=['adamw', 'sgd', 'lars'], help="""Type of optimizer. We recommend using adamw with ViTs.""")
-    parser.add_argument('--drop_path_rate', type=float, default=0.1, help="stochastic depth rate")
-
-    # Multi-crop parameters
-    parser.add_argument('--global_crops_scale', type=float, nargs='+', default=(0.4, 1.),
-        help="""Scale range of the cropped image before resizing, relatively to the origin image.
-        Used for large global view cropping. When disabling multi-crop (--local_crops_number 0), we
-        recommand using a wider range of scale ("--global_crops_scale 0.14 1." for example)""")
-    parser.add_argument('--local_crops_number', type=int, default=8, help="""Number of small
-        local views to generate. Set this parameter to 0 to disable multi-crop training.
-        When disabling multi-crop we recommend to use "--global_crops_scale 0.14 1." """)
-    parser.add_argument('--local_crops_scale', type=float, nargs='+', default=(0.05, 0.4),
-        help="""Scale range of the cropped image before resizing, relatively to the origin image.
-        Used for small local view cropping of multi-crop.""")
 
     # Misc
     parser.add_argument('--data_path', default='/lustre/fsn1/projects/rech/oyu/ufm82pm/plantnet300kv2/', type=str,
         help='Please specify path to the ImageNet training data.')
     parser.add_argument('--output_dir', default=".", type=str, help='Path to save logs and checkpoints.')
-    parser.add_argument('--saveckp_freq', default=10, type=int, help='Save checkpoint every x epochs.')
     parser.add_argument('--seed', default=0, type=int, help='Random seed.')
     parser.add_argument('--num_workers', default=10, type=int, help='Number of data loading workers per GPU.')
     parser.add_argument("--dist_url", default="env://", type=str, help="""url used to set up
@@ -149,19 +90,24 @@ def get_args_parser():
     parser.add_argument("--track_wandb", action='store_true', help='logging with wandb')
     parser.add_argument("--track_swan", action='store_true', help='log with swanlab')
 
-    # MCR
-    parser.add_argument('--coeff', type=float, default=1,
-                        help='coefficient of cosine similarity / BCE loss')
-    parser.add_argument('--eps', type=float, default=0.05,
-                    help='eps for TCR')
-    parser.add_argument('--mcr_coeff', type=float, default=1,
-                        help='coefficient of TCR')
-    parser.add_argument('--reduce_cov', type=int, default=1, help="""Whether or not all_reduce covariance matrices across gpus.""")
-    parser.add_argument('--expa_type', type=int, default=1, help="""Whether or not apply smoothing in expansion_term.""")
-
     # INIT FOR FINETUNING
+    parser.add_argument('--hamming_radius', type=int, default=10, help='Radius for merging nearby hash codes')
     parser.add_argument('--init_weights', type=str, default=None, help='Initialization weights for finetuning')
     return parser
+
+
+class Augmentation(object):
+    def __init__(self):
+
+        self.transfo = transforms.Compose([
+            transforms.Resize((256, 256), interpolation=Image.BICUBIC),
+            transforms.CenterCrop(224),
+            transforms.ToTensor(),
+            transforms.Normalize((0.442, 0.469, 0.326), (0.235, 0.221, 0.232)), #PN300K stats
+        ])
+
+    def __call__(self, image):
+        return self.transfo(image)
 
 
 class PlantNet300KDataset(torch.utils.data.Dataset):
@@ -299,10 +245,11 @@ def eval_bits(args):
     model.load_state_dict(state_dict)
     model.eval()
 
-    bucket_dict, all_codes, all_labels = eval(model, data_loader, args)
+    # bucket_dict, all_codes, all_labels = stats(model, data_loader, args)
+    concept_dict, all_codes, all_labels = eval(model, data_loader, args)
 
 @torch.no_grad()
-def eval(model, data_loader, args):
+def stats(model, data_loader, args):
     metric_logger = utils.MetricLogger(delimiter="  ")
     header = 'Eval'
 
@@ -365,22 +312,174 @@ def eval(model, data_loader, args):
 
     return bucket_dict, all_codes, all_labels
 
-class Augmentation(object):
-    def __init__(self):
 
-        self.transfo = transforms.Compose([
-            transforms.Resize((256, 256), interpolation=Image.BICUBIC),
-            transforms.CenterCrop(224),
-            transforms.ToTensor(),
-            transforms.Normalize((0.442, 0.469, 0.326), (0.235, 0.221, 0.232)), #PN300K stats
-        ])
+@torch.no_grad()
+def eval(model, data_loader, args):
 
-    def __call__(self, image):
-        return self.transfo(image)
+    metric_logger = utils.MetricLogger(delimiter="  ")
+    header = 'Eval'
+
+    model.eval()
+
+    bucket_dict = defaultdict(list)
+
+    all_codes = []
+    all_labels = []
+
+    sample_index = 0
+
+    for it, (images, labels) in enumerate(
+            metric_logger.log_every(data_loader, 1, header)):
+
+        images = images.cuda(non_blocking=True)
+
+        output = model(images)
+
+        codes = (output > 0).int().cpu()
+
+        all_codes.append(codes)
+        all_labels.append(labels.cpu())
+
+        for code in codes:
+
+            key = tuple(code.tolist())
+            bucket_dict[key].append(sample_index)
+
+            sample_index += 1
+
+    all_codes = torch.cat(all_codes, dim=0)
+    all_labels = torch.cat(all_labels, dim=0)
+
+    ############################################################
+    # Exact bucket statistics
+    ############################################################
+
+    bucket_sizes = np.array([len(v) for v in bucket_dict.values()])
+
+    print("=" * 60)
+    print("Exact hash bucket statistics")
+    print("=" * 60)
+    print(f"Dataset size          : {len(all_labels)}")
+    print(f"Hash length           : {all_codes.shape[1]}")
+    print(f"Occupied buckets      : {len(bucket_dict)}")
+    print(f"Average bucket size   : {bucket_sizes.mean():.2f}")
+    print(f"Median bucket size    : {np.median(bucket_sizes):.2f}")
+    print(f"Largest bucket        : {bucket_sizes.max()}")
+    print(f"Singleton buckets     : {(bucket_sizes==1).sum()}")
+    print("=" * 60)
+
+    ############################################################
+    # Merge nearby buckets
+    ############################################################
+
+    concept_dict = connected_components_hamming(
+        bucket_dict,
+        hash_length=all_codes.shape[1],
+        radius=args.hamming_radius
+    )
+
+    concept_sizes = np.array(
+        [len(v) for v in concept_dict.values()]
+    )
+
+    print("\n" + "=" * 60)
+    print("Concept statistics")
+    print("=" * 60)
+    print(f"Number of concepts    : {len(concept_dict)}")
+    print(f"Average concept size  : {concept_sizes.mean():.2f}")
+    print(f"Median concept size   : {np.median(concept_sizes):.2f}")
+    print(f"Largest concept       : {concept_sizes.max()}")
+    print(f"Singleton concepts    : {(concept_sizes==1).sum()}")
+
+    probs = concept_sizes / concept_sizes.sum()
+    entropy = -(probs * np.log2(probs)).sum()
+
+    print(f"Concept entropy       : {entropy:.3f}")
+    print("=" * 60)
+
+    return concept_dict, all_codes, all_labels
+
+
+def connected_components_hamming(bucket_dict, hash_length=256, radius=2):
+    """
+    Merge exact hash buckets whose Hamming distance <= radius.
+
+    Parameters
+    ----------
+    bucket_dict : dict
+        {binary_code_tuple: [sample_indices]}
+
+    hash_length : int
+        Number of bits.
+
+    radius : int
+        Hamming radius.
+
+    Returns
+    -------
+    concept_dict : dict
+        {concept_id: [sample_indices]}
+    """
+
+    print(f"\nBuilding Hamming graph (radius={radius}) ...")
+
+    # all occupied buckets
+    bucket_keys = list(bucket_dict.keys())
+
+    # quick membership test
+    bucket_set = set(bucket_keys)
+
+    visited = set()
+    concept_dict = {}
+
+    concept_id = 0
+
+    for root in bucket_keys:
+
+        if root in visited:
+            continue
+
+        queue = deque([root])
+        visited.add(root)
+
+        samples = []
+
+        while queue:
+
+            code = queue.popleft()
+
+            # add all samples from this bucket
+            samples.extend(bucket_dict[code])
+
+            # generate neighbors within Hamming radius
+            code_list = list(code)
+
+            for r in range(1, radius + 1):
+
+                for bits_to_flip in itertools.combinations(
+                        range(hash_length), r):
+
+                    neighbor = code_list.copy()
+
+                    for b in bits_to_flip:
+                        neighbor[b] = 1 - neighbor[b]
+
+                    neighbor = tuple(neighbor)
+
+                    if neighbor in bucket_set and neighbor not in visited:
+                        visited.add(neighbor)
+                        queue.append(neighbor)
+
+        concept_dict[concept_id] = samples
+        concept_id += 1
+
+        if concept_id % 1000 == 0:
+            print(f"{concept_id} concepts discovered")
+
+    return concept_dict
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser('DINO', parents=[get_args_parser()])
     args = parser.parse_args()
     eval_bits(args)
-  
