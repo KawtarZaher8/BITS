@@ -323,10 +323,10 @@ def eval_bits(args):
 def eval(student, teacher, teacher_without_ddp, data_loader, args):
     metric_logger = utils.MetricLogger(delimiter="  ")
     header = 'Eval'
-    for it, (images, _) in enumerate(metric_logger.log_every(data_loader, 1, header)):
+    for it, (images, labels) in enumerate(metric_logger.log_every(data_loader, 1, header)):
 
         # move images to gpu
-        images = [im.cuda(non_blocking=True) for im in images]
+        images = images.cuda(non_blocking=True)
         output = teacher_without_ddp(images)
         
         print(output.keys())
