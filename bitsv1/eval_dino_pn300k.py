@@ -77,6 +77,9 @@ def get_args_parser():
                         help="""Dimensionality of the DINO head hidden dim (default: 2048).""")
     parser.add_argument('--train_recipe', default="bits", type=str, choices=['dino', 'simdino', 'bits', 'contrastive'],
         help="Which training recipe to use.")
+    
+    # Others
+    parser.add_argument('--batch_size_per_gpu', default=256, type=int, help='Per-GPU batch-size : number of distinct images loaded on one GPU.')
 
     # Misc
     parser.add_argument('--data_path', default='/lustre/fsn1/projects/rech/oyu/ufm82pm/plantnet300kv2/', type=str,
