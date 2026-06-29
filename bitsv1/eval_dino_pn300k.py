@@ -320,7 +320,7 @@ def eval_bits(args):
     eval_stats = eval(student, teacher, teacher_without_ddp, data_loader, args)
 
 
-def eval(student, teacher, teacher_without_ddp, dino_loss, data_loader, args):
+def eval(student, teacher, teacher_without_ddp, data_loader, args):
     metric_logger = utils.MetricLogger(delimiter="  ")
     header = 'Eval'
     for it, (images, _) in enumerate(metric_logger.log_every(data_loader, 1, header)):
@@ -346,8 +346,8 @@ class Augmentation(object):
     def __init__(self):
 
         self.transfo = transforms.Compose([
-            transforms.Resize((224, 224), interpolation=Image.BICUBIC),
-            transforms.RandomHorizontalFlip(p=0.5),
+            transforms.Resize((256, 256), interpolation=Image.BICUBIC),
+            transforms.CenterCrop(224),
             transforms.ToTensor(),
             transforms.Normalize((0.442, 0.469, 0.326), (0.235, 0.221, 0.232)), #PN300K stats
         ])
