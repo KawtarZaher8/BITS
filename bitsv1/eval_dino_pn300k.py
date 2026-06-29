@@ -313,6 +313,8 @@ def eval(model, data_loader, args):
     all_codes = []
     all_labels = []
 
+    sample_index = 0 
+
     for it, (images, labels) in enumerate(metric_logger.log_every(data_loader, 1, header)):
 
         images = images.cuda(non_blocking=True)
