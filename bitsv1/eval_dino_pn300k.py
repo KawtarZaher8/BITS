@@ -21,6 +21,8 @@ import math
 import json
 from pathlib import Path
 
+from collections import defaultdict
+
 import numpy as np
 import pandas as pd
 from PIL import Image
@@ -297,72 +299,69 @@ def eval_bits(args):
     model.load_state_dict(state_dict)
     model.eval()
 
-    # # multi-crop wrapper handles forward with inputs of different resolutions
-    # student = utils.MultiCropWrapper(
-    #     student, 
-    #     DINOHead(embed_dim, args.out_dim, args.use_bn_in_head, args.norm_last_layer, hidden_dim=args.hidden_dim, bottleneck_dim=args.z_dim, train_recipe=args.train_recipe)
-    # )
-    # teacher = utils.MultiCropWrapper(
-    #     teacher,
-    #     DINOHead(embed_dim, args.out_dim, args.use_bn_in_head, hidden_dim=args.hidden_dim, bottleneck_dim=args.z_dim, train_recipe=args.train_recipe),
-    # )
-    # # move networks to gpu
-    # student, teacher = student.cuda(), teacher.cuda()
-    # # synchronize batch norms (if any)
-    # if utils.has_batchnorms(student):
-    #     student = nn.SyncBatchNorm.convert_sync_batchnorm(student)
-    #     teacher = nn.SyncBatchNorm.convert_sync_batchnorm(teacher)
+    bucket_dict, all_codes, all_labels = eval(model, data_loader, args)
 
-    #     # we need DDP wrapper to have synchro batch norms working...
-    #     teacher = nn.parallel.DistributedDataParallel(teacher, device_ids=[args.gpu])
-    #     teacher_without_ddp = teacher.module
-    # else:
-    #     # teacher_without_ddp and teacher are the same thing
-    #     teacher_without_ddp = teacher
-    # student = nn.parallel.DistributedDataParallel(student, device_ids=[args.gpu])
-    # # teacher and student start with the same weights
-    # teacher_without_ddp.load_state_dict(student.module.state_dict())
-    # # if args.compile:
-    # #     teacher = torch.compile(teacher)
-    # #     student = torch.compile(student)
-    # # there is no backpropagation through the teacher, so no need for gradients  
-    
-    # print(f"Student and Teacher are built: they are both {args.arch} network.")
-
-    # # ============ load initialization weights when finetuning ... ============
-    # if args.init_weights:
-    #     state_dict = torch.load(args.init_weights, weights_only=False)
-    #     if "teacher" in state_dict.keys():
-    #         state_dict = state_dict["teacher"]
-    #     state_dict = {k.removeprefix(f"_orig_mod."): v for k, v in state_dict.items() if k.startswith("_orig_mod.")}
-    #     state_dict = {k: v for k, v in state_dict.items() if "last_layer" not in k}
-    #     student._orig_mod.module.load_state_dict(state_dict)
-    #     teacher_without_ddp.load_state_dict(state_dict)
-
-    eval_stats = eval(model, data_loader, args)
-
-
+@torch.no_grad()
 def eval(model, data_loader, args):
     metric_logger = utils.MetricLogger(delimiter="  ")
     header = 'Eval'
+
+    model.eval()
+
+    bucket_dict = defaultdict(list)
+
+    all_codes = []
+    all_labels = []
+
     for it, (images, labels) in enumerate(metric_logger.log_every(data_loader, 1, header)):
 
-        # move images to gpu
         images = images.cuda(non_blocking=True)
+
         output = model(images)
-        
-        print(output.shape)
-        quit()
 
+        # Binary codes (0/1)
+        codes = (output > 0).int().cpu()
 
-        # logging
-        torch.cuda.synchronize()
-        metric_logger.update(loss=loss.item())
+        all_codes.append(codes)
+        all_labels.append(labels.cpu())
 
-    metric_logger.synchronize_between_processes()
-    print("Averaged stats:", metric_logger)
-    return {k: meter.global_avg for k, meter in metric_logger.meters.items()}
+        # Assign every sample to a bucket
+        for code in codes:
 
+            key = tuple(code.tolist())
+
+            bucket_dict[key].append(sample_index)
+
+            sample_index += 1
+
+    all_codes = torch.cat(all_codes, dim=0)
+    all_labels = torch.cat(all_labels, dim=0)
+
+    ###################################################
+    # Statistics
+    ###################################################
+
+    bucket_sizes = np.array([len(v) for v in bucket_dict.values()])
+
+    print("=" * 60)
+    print("Hash bucket statistics")
+    print("=" * 60)
+    print(f"Dataset size          : {len(all_labels)}")
+    print(f"Hash length           : {all_codes.shape[1]}")
+    print(f"Occupied buckets      : {len(bucket_dict)}")
+    print(f"Average bucket size   : {bucket_sizes.mean():.2f}")
+    print(f"Median bucket size    : {np.median(bucket_sizes):.2f}")
+    print(f"Largest bucket        : {bucket_sizes.max()}")
+    print(f"Smallest bucket       : {bucket_sizes.min()}")
+    print(f"Singleton buckets     : {(bucket_sizes==1).sum()}")
+
+    probs = bucket_sizes / bucket_sizes.sum()
+    entropy = -(probs * np.log2(probs)).sum()
+
+    print(f"Bucket entropy        : {entropy:.3f}")
+    print("=" * 60)
+
+    return bucket_dict, all_codes, all_labels
 
 class Augmentation(object):
     def __init__(self):
