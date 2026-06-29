@@ -275,63 +275,83 @@ def eval_bits(args):
     else:
         print(f"Unknow architecture: {args.arch}")
 
-    # multi-crop wrapper handles forward with inputs of different resolutions
-    student = utils.MultiCropWrapper(
-        student, 
-        DINOHead(embed_dim, args.out_dim, args.use_bn_in_head, args.norm_last_layer, hidden_dim=args.hidden_dim, bottleneck_dim=args.z_dim, train_recipe=args.train_recipe)
-    )
-    teacher = utils.MultiCropWrapper(
-        teacher,
-        DINOHead(embed_dim, args.out_dim, args.use_bn_in_head, hidden_dim=args.hidden_dim, bottleneck_dim=args.z_dim, train_recipe=args.train_recipe),
-    )
-    # move networks to gpu
-    student, teacher = student.cuda(), teacher.cuda()
-    # synchronize batch norms (if any)
-    if utils.has_batchnorms(student):
-        student = nn.SyncBatchNorm.convert_sync_batchnorm(student)
-        teacher = nn.SyncBatchNorm.convert_sync_batchnorm(teacher)
+    model = utils.MultiCropWrapper(
+    vits.__dict__[args.arch](patch_size=args.patch_size),
+        DINOHead(
+            embed_dim,
+            args.out_dim,
+            args.use_bn_in_head,
+            args.norm_last_layer,
+            hidden_dim=args.hidden_dim,
+            bottleneck_dim=args.z_dim,
+            train_recipe=args.train_recipe,
+        ),
+    ).cuda()
 
-        # we need DDP wrapper to have synchro batch norms working...
-        teacher = nn.parallel.DistributedDataParallel(teacher, device_ids=[args.gpu])
-        teacher_without_ddp = teacher.module
-    else:
-        # teacher_without_ddp and teacher are the same thing
-        teacher_without_ddp = teacher
-    student = nn.parallel.DistributedDataParallel(student, device_ids=[args.gpu])
-    # teacher and student start with the same weights
-    teacher_without_ddp.load_state_dict(student.module.state_dict())
-    # if args.compile:
-    #     teacher = torch.compile(teacher)
-    #     student = torch.compile(student)
-    # there is no backpropagation through the teacher, so no need for gradients  
+
+    state_dict = torch.load(args.init_weights, map_location="cpu", weights_only=False)
+    state_dict = state_dict.get("teacher", state_dict)
+
+    state_dict = {k.removeprefix("_orig_mod."): v for k, v in state_dict.items()}
+
+    model.load_state_dict(state_dict)
+    model.eval()
+
+    # # multi-crop wrapper handles forward with inputs of different resolutions
+    # student = utils.MultiCropWrapper(
+    #     student, 
+    #     DINOHead(embed_dim, args.out_dim, args.use_bn_in_head, args.norm_last_layer, hidden_dim=args.hidden_dim, bottleneck_dim=args.z_dim, train_recipe=args.train_recipe)
+    # )
+    # teacher = utils.MultiCropWrapper(
+    #     teacher,
+    #     DINOHead(embed_dim, args.out_dim, args.use_bn_in_head, hidden_dim=args.hidden_dim, bottleneck_dim=args.z_dim, train_recipe=args.train_recipe),
+    # )
+    # # move networks to gpu
+    # student, teacher = student.cuda(), teacher.cuda()
+    # # synchronize batch norms (if any)
+    # if utils.has_batchnorms(student):
+    #     student = nn.SyncBatchNorm.convert_sync_batchnorm(student)
+    #     teacher = nn.SyncBatchNorm.convert_sync_batchnorm(teacher)
+
+    #     # we need DDP wrapper to have synchro batch norms working...
+    #     teacher = nn.parallel.DistributedDataParallel(teacher, device_ids=[args.gpu])
+    #     teacher_without_ddp = teacher.module
+    # else:
+    #     # teacher_without_ddp and teacher are the same thing
+    #     teacher_without_ddp = teacher
+    # student = nn.parallel.DistributedDataParallel(student, device_ids=[args.gpu])
+    # # teacher and student start with the same weights
+    # teacher_without_ddp.load_state_dict(student.module.state_dict())
+    # # if args.compile:
+    # #     teacher = torch.compile(teacher)
+    # #     student = torch.compile(student)
+    # # there is no backpropagation through the teacher, so no need for gradients  
     
-    print(f"Student and Teacher are built: they are both {args.arch} network.")
+    # print(f"Student and Teacher are built: they are both {args.arch} network.")
 
-    # ============ load initialization weights when finetuning ... ============
-    if args.init_weights:
-        state_dict = torch.load(args.init_weights, weights_only=False)
-        if "teacher" in state_dict.keys():
-            state_dict = state_dict["teacher"]
-        state_dict = {k.removeprefix(f"_orig_mod."): v for k, v in state_dict.items() if k.startswith("_orig_mod.")}
-        state_dict = {k: v for k, v in state_dict.items() if "last_layer" not in k}
-        student._orig_mod.module.load_state_dict(state_dict)
-        teacher_without_ddp.load_state_dict(state_dict)
+    # # ============ load initialization weights when finetuning ... ============
+    # if args.init_weights:
+    #     state_dict = torch.load(args.init_weights, weights_only=False)
+    #     if "teacher" in state_dict.keys():
+    #         state_dict = state_dict["teacher"]
+    #     state_dict = {k.removeprefix(f"_orig_mod."): v for k, v in state_dict.items() if k.startswith("_orig_mod.")}
+    #     state_dict = {k: v for k, v in state_dict.items() if "last_layer" not in k}
+    #     student._orig_mod.module.load_state_dict(state_dict)
+    #     teacher_without_ddp.load_state_dict(state_dict)
 
-    eval_stats = eval(student, teacher, teacher_without_ddp, data_loader, args)
+    eval_stats = eval(model, data_loader, args)
 
 
-def eval(student, teacher, teacher_without_ddp, data_loader, args):
+def eval(model, data_loader, args):
     metric_logger = utils.MetricLogger(delimiter="  ")
     header = 'Eval'
     for it, (images, labels) in enumerate(metric_logger.log_every(data_loader, 1, header)):
 
         # move images to gpu
         images = images.cuda(non_blocking=True)
-        twd_output = teacher_without_ddp(images)
-        s_output = student(images)
-        t_output = teacher(images)
+        output = model(images)
         
-        print(twd_output.shape, s_output.shape, t_output.shape)
+        print(output.shape)
         quit()
 
 
