@@ -300,9 +300,9 @@ def eval_bits(args):
     student = nn.parallel.DistributedDataParallel(student, device_ids=[args.gpu])
     # teacher and student start with the same weights
     teacher_without_ddp.load_state_dict(student.module.state_dict())
-    if args.compile:
-        teacher = torch.compile(teacher)
-        student = torch.compile(student)
+    # if args.compile:
+    #     teacher = torch.compile(teacher)
+    #     student = torch.compile(student)
     # there is no backpropagation through the teacher, so no need for gradients  
     
     print(f"Student and Teacher are built: they are both {args.arch} network.")
