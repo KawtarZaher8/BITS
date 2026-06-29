@@ -327,9 +327,11 @@ def eval(student, teacher, teacher_without_ddp, data_loader, args):
 
         # move images to gpu
         images = images.cuda(non_blocking=True)
-        output = teacher_without_ddp(images)
+        twd_output = teacher_without_ddp(images)
+        s_output = student(images)
+        t_output = teacher(images)
         
-        print(output.keys())
+        print(twd_output.shape, s_output.shape, t_output.shape)
         quit()
 
 
