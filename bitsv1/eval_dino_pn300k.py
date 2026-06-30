@@ -97,6 +97,12 @@ def get_args_parser():
     # INIT FOR FINETUNING
     parser.add_argument('--hamming_radius', type=int, default=2, help='Radius for merging nearby hash codes')
     parser.add_argument('--init_weights', type=str, default=None, help='Initialization weights for finetuning')
+
+    # Hashing
+    parser.add_argument('--n_tables', default=8, type=int, help='Number of hashing tables.')
+    parser.add_argument('--bits_per_table', default=12, type=int, help='Number of bits per table.')
+
+
     return parser
 
 
