@@ -255,282 +255,125 @@ def eval_bits(args):
     model.load_state_dict(state_dict)
     model.eval()
 
-    # bucket_dict, all_codes, all_labels = stats(model, data_loader, args)
-    concept_dict, all_codes, all_labels = eval(model, data_loader, args)
-
-@torch.no_grad()
-def stats(model, data_loader, args):
-    metric_logger = utils.MetricLogger(delimiter="  ")
-    header = 'Eval'
-
-    model.eval()
-
-    bucket_dict = defaultdict(list)
-
-    all_codes = []
-    all_labels = []
-
-    sample_index = 0 
-
-    for it, (images, labels) in enumerate(metric_logger.log_every(data_loader, 1, header)):
-
-        images = images.cuda(non_blocking=True)
-
-        output = model(images)
-
-        # Binary codes (0/1)
-        codes = (output > 0).int().cpu()
-
-        all_codes.append(codes)
-        all_labels.append(labels.cpu())
-
-        # Assign every sample to a bucket
-        for code in codes:
-
-            key = tuple(code.tolist())
-
-            bucket_dict[key].append(sample_index)
-
-            sample_index += 1
-
-    all_codes = torch.cat(all_codes, dim=0)
-    all_labels = torch.cat(all_labels, dim=0)
-
-    ###################################################
-    # Statistics
-    ###################################################
-
-    bucket_sizes = np.array([len(v) for v in bucket_dict.values()])
-
-    print("=" * 60)
-    print("Hash bucket statistics")
-    print("=" * 60)
-    print(f"Dataset size          : {len(all_labels)}")
-    print(f"Hash length           : {all_codes.shape[1]}")
-    print(f"Occupied buckets      : {len(bucket_dict)}")
-    print(f"Average bucket size   : {bucket_sizes.mean():.2f}")
-    print(f"Median bucket size    : {np.median(bucket_sizes):.2f}")
-    print(f"Largest bucket        : {bucket_sizes.max()}")
-    print(f"Smallest bucket       : {bucket_sizes.min()}")
-    print(f"Singleton buckets     : {(bucket_sizes==1).sum()}")
-
-    probs = bucket_sizes / bucket_sizes.sum()
-    entropy = -(probs * np.log2(probs)).sum()
-
-    print(f"Bucket entropy        : {entropy:.3f}")
-    print("=" * 60)
-
-    return bucket_dict, all_codes, all_labels
+    tables, all_codes, all_labels = eval(model, data_loader, args)
 
 
-@torch.no_grad()
-def merge_eval(model, data_loader, args):
-
-    metric_logger = utils.MetricLogger(delimiter="  ")
-    header = 'Eval'
-
-    model.eval()
-
-    bucket_dict = defaultdict(list)
-
-    all_codes = []
-    all_labels = []
-
-    sample_index = 0
-
-    for it, (images, labels) in enumerate(
-            metric_logger.log_every(data_loader, 1, header)):
-
-        images = images.cuda(non_blocking=True)
-
-        output = model(images)
-
-        codes = (output > 0).int().cpu()
-
-        all_codes.append(codes)
-        all_labels.append(labels.cpu())
-
-        for code in codes:
-
-            key = tuple(code.tolist())
-            bucket_dict[key].append(sample_index)
-
-            sample_index += 1
-
-    all_codes = torch.cat(all_codes, dim=0)
-    all_labels = torch.cat(all_labels, dim=0)
-
-    ############################################################
-    # Exact bucket statistics
-    ############################################################
-
-    bucket_sizes = np.array([len(v) for v in bucket_dict.values()])
-
-    print("=" * 60)
-    print("Exact hash bucket statistics")
-    print("=" * 60)
-    print(f"Dataset size          : {len(all_labels)}")
-    print(f"Hash length           : {all_codes.shape[1]}")
-    print(f"Occupied buckets      : {len(bucket_dict)}")
-    print(f"Average bucket size   : {bucket_sizes.mean():.2f}")
-    print(f"Median bucket size    : {np.median(bucket_sizes):.2f}")
-    print(f"Largest bucket        : {bucket_sizes.max()}")
-    print(f"Singleton buckets     : {(bucket_sizes==1).sum()}")
-    print("=" * 60)
-
-    ############################################################
-    # Merge nearby buckets
-    ############################################################
-
-    concept_dict = connected_components_hamming(
-        bucket_dict,
-        hash_length=all_codes.shape[1],
-        radius=args.hamming_radius
-    )
-
-    concept_sizes = np.array(
-        [len(v) for v in concept_dict.values()]
-    )
-
-    print("\n" + "=" * 60)
-    print("Concept statistics")
-    print("=" * 60)
-    print(f"Number of concepts    : {len(concept_dict)}")
-    print(f"Average concept size  : {concept_sizes.mean():.2f}")
-    print(f"Median concept size   : {np.median(concept_sizes):.2f}")
-    print(f"Largest concept       : {concept_sizes.max()}")
-    print(f"Singleton concepts    : {(concept_sizes==1).sum()}")
-
-    probs = concept_sizes / concept_sizes.sum()
-    entropy = -(probs * np.log2(probs)).sum()
-
-    print(f"Concept entropy       : {entropy:.3f}")
-    print("=" * 60)
-
-    return concept_dict, all_codes, all_labels
-
-
-def connected_components_hamming(bucket_dict, hash_length=256, radius=2):
+def compute_bit_statistics(codes):
     """
-    Merge exact hash buckets whose Hamming distance <= radius.
-
-    Parameters
-    ----------
-    bucket_dict : dict
-        {binary_code_tuple: [sample_indices]}
-
-    hash_length : int
-        Number of bits.
-
-    radius : int
-        Hamming radius.
-
-    Returns
-    -------
-    concept_dict : dict
-        {concept_id: [sample_indices]}
+    codes: [N, B] binary tensor (0/1)
+    returns:
+        bit_entropy: [B]
+        corr: [B, B]
     """
 
-    print(f"\nBuilding Hamming graph (radius={radius}) ...")
+    X = codes.float()
+    N, B = X.shape
 
-    # all occupied buckets
-    bucket_keys = list(bucket_dict.keys())
+    # ---- entropy per bit ----
+    p = X.mean(dim=0).clamp(1e-6, 1 - 1e-6)
 
-    # quick membership test
-    bucket_set = set(bucket_keys)
+    bit_entropy = -(p * torch.log2(p) +
+                    (1 - p) * torch.log2(1 - p))
 
-    visited = set()
-    concept_dict = {}
+    # ---- correlation matrix ----
+    Xc = X - X.mean(0, keepdim=True)
+    Xc = Xc / (Xc.std(0, keepdim=True) + 1e-6)
 
-    concept_id = 0
+    corr = (Xc.T @ Xc) / (N - 1)
+    corr = corr.abs()
 
-    for root in bucket_keys:
-
-        if root in visited:
-            continue
-
-        queue = deque([root])
-        visited.add(root)
-
-        samples = []
-
-        while queue:
-
-            code = queue.popleft()
-
-            # add all samples from this bucket
-            samples.extend(bucket_dict[code])
-
-            # generate neighbors within Hamming radius
-            code_list = list(code)
-
-            for r in range(1, radius + 1):
-
-                for bits_to_flip in itertools.combinations(
-                        range(hash_length), r):
-
-                    neighbor = code_list.copy()
-
-                    for b in bits_to_flip:
-                        neighbor[b] = 1 - neighbor[b]
-
-                    neighbor = tuple(neighbor)
-
-                    if neighbor in bucket_set and neighbor not in visited:
-                        visited.add(neighbor)
-                        queue.append(neighbor)
-
-        concept_dict[concept_id] = samples
-        concept_id += 1
-
-        if concept_id % 1000 == 0:
-            print(f"{concept_id} concepts discovered")
-
-    return concept_dict
+    return bit_entropy, corr
 
 
+def select_bits(bit_entropy,
+                corr,
+                usage,
+                bits_per_table=12,
+                corr_penalty=0.3,
+                usage_penalty=0.2):
 
-def build_multi_probe_tables(codes,
-                             n_tables=8,
-                             bits_per_table=20,
-                             seed=0):
-    """
-    Parameters
-    ----------
-    codes : Tensor [N, B]
-        Binary codes (0/1)
+    B = len(bit_entropy)
 
-    Returns
-    -------
-    tables : list
-        Each entry is
-        {
-            "bits": Tensor,
-            "buckets": defaultdict(list)
-        }
-    """
+    selected = []
+    remaining = list(range(B))
 
-    g = torch.Generator()
-    g.manual_seed(seed)
+    # first bit
+    scores = bit_entropy - usage_penalty * usage
+    first = torch.argmax(scores).item()
+
+    selected.append(first)
+    remaining.remove(first)
+    usage[first] += 1
+
+    while len(selected) < bits_per_table:
+
+        best_score = -1e9
+        best_bit = None
+
+        for b in remaining:
+
+            corr_pen = corr[b, selected].max()   # IMPORTANT FIX
+
+            score = (
+                bit_entropy[b]
+                - corr_penalty * corr_pen
+                - usage_penalty * usage[b]
+            )
+
+            if score > best_score:
+                best_score = score
+                best_bit = b
+
+        selected.append(best_bit)
+        remaining.remove(best_bit)
+        usage[best_bit] += 1
+
+    return torch.tensor(selected)
+
+
+def build_table(codes, selected_bits):
+
+    buckets = defaultdict(list)
+
+    for i, code in enumerate(codes):
+        key = tuple(code[selected_bits].tolist())
+        buckets[key].append(i)
+
+    return buckets
+
+
+def build_entropy_tables(
+        codes,
+        bit_entropy,
+        corr,
+        n_tables=8,
+        bits_per_table=12,
+        corr_penalty=0.3,
+        usage_penalty=0.2,
+        seed=0):
+
+    torch.manual_seed(seed)
 
     B = codes.shape[1]
+    usage = torch.zeros(B)
 
     tables = []
 
     for t in range(n_tables):
 
-        bits = torch.randperm(B, generator=g)[:bits_per_table]
+        selected_bits = select_bits(
+            bit_entropy=bit_entropy,
+            corr=corr,
+            usage=usage,
+            bits_per_table=bits_per_table,
+            corr_penalty=corr_penalty,
+            usage_penalty=usage_penalty,
+        )
 
-        buckets = defaultdict(list)
-
-        for idx, code in enumerate(codes):
-
-            key = tuple(code[bits].tolist())
-
-            buckets[key].append(idx)
+        buckets = build_table(codes, selected_bits)
 
         tables.append({
-            "bits": bits,
+            "bits": selected_bits,
             "buckets": buckets
         })
 
@@ -540,6 +383,8 @@ def build_multi_probe_tables(codes,
 @torch.no_grad()
 def eval(model, data_loader, args):
 
+    import utils
+
     metric_logger = utils.MetricLogger(delimiter="  ")
     header = "Eval"
 
@@ -548,6 +393,9 @@ def eval(model, data_loader, args):
     all_codes = []
     all_labels = []
 
+    # -------------------------
+    # encode dataset
+    # -------------------------
     for images, labels in metric_logger.log_every(data_loader, 1, header):
 
         images = images.cuda(non_blocking=True)
@@ -562,63 +410,65 @@ def eval(model, data_loader, args):
     all_codes = torch.cat(all_codes)
     all_labels = torch.cat(all_labels)
 
-    ############################################################
-    # Exact hash statistics
-    ############################################################
+    # -------------------------
+    # exact hash stats
+    # -------------------------
+    exact = defaultdict(list)
 
-    exact_bucket_dict = defaultdict(list)
+    for i, c in enumerate(all_codes):
+        exact[tuple(c.tolist())].append(i)
 
-    for i, code in enumerate(all_codes):
+    sizes = np.array([len(v) for v in exact.values()])
 
-        exact_bucket_dict[tuple(code.tolist())].append(i)
+    print("\n=== Exact Hash ===")
+    print("samples:", len(all_codes))
+    print("buckets:", len(exact))
+    print("avg size:", sizes.mean())
+    print("median:", np.median(sizes))
+    print("max:", sizes.max())
+    print("singletons:", (sizes == 1).sum())
 
-    bucket_sizes = np.array([len(v) for v in exact_bucket_dict.values()])
+    # -------------------------
+    # BIT STATISTICS (ONCE)
+    # -------------------------
+    bit_entropy, corr = compute_bit_statistics(all_codes)
 
-    print("=" * 60)
-    print("Exact Hash Statistics")
-    print("=" * 60)
-    print(f"Dataset size          : {len(all_codes)}")
-    print(f"Hash length           : {all_codes.shape[1]}")
-    print(f"Occupied buckets      : {len(exact_bucket_dict)}")
-    print(f"Average bucket size   : {bucket_sizes.mean():.2f}")
-    print(f"Largest bucket        : {bucket_sizes.max()}")
-    print(f"Singleton buckets     : {(bucket_sizes==1).sum()}")
-    print("=" * 60)
+    print("\n=== Bit Stats ===")
+    print("mean entropy:", bit_entropy.mean().item())
+    print("max entropy:", bit_entropy.max().item())
 
-    ############################################################
-    # Multi-probe tables
-    ############################################################
-
-    tables = build_multi_probe_tables(
-        all_codes,
+    # -------------------------
+    # MULTI-PROBE TABLES
+    # -------------------------
+    tables = build_entropy_tables(
+        codes=all_codes,
+        bit_entropy=bit_entropy,
+        corr=corr,
         n_tables=args.n_tables,
         bits_per_table=args.bits_per_table,
-        seed=args.seed,
+        corr_penalty=args.corr_penalty,
+        usage_penalty=args.usage_penalty,
     )
 
-    print("\n" + "=" * 60)
-    print("Multi-Probe Statistics")
-    print("=" * 60)
+    print("\n=== Multi-Probe Tables ===")
 
     for t, table in enumerate(tables):
 
-        bucket_sizes = np.array(
-            [len(v) for v in table["buckets"].values()]
-        )
+        buckets = table["buckets"]
+        bits = table["bits"]
+
+        bucket_sizes = np.array([len(v) for v in buckets.values()])
 
         probs = bucket_sizes / bucket_sizes.sum()
-        entropy = -(probs * np.log2(probs)).sum()
+        ent = -(probs * np.log2(probs)).sum()
 
         print(f"\nTable {t}")
-        print(f"Bits used            : {len(table['bits'])}")
-        print(f"Occupied buckets     : {len(table['buckets'])}")
-        print(f"Average bucket size  : {bucket_sizes.mean():.2f}")
-        print(f"Median bucket size   : {np.median(bucket_sizes):.2f}")
-        print(f"Largest bucket       : {bucket_sizes.max()}")
-        print(f"Singleton buckets    : {(bucket_sizes==1).sum()}")
-        print(f"Entropy              : {entropy:.3f}")
-
-    print("=" * 60)
+        print("bits:", bits.tolist())
+        print("buckets:", len(buckets))
+        print("avg size:", bucket_sizes.mean())
+        print("median:", np.median(bucket_sizes))
+        print("max:", bucket_sizes.max())
+        print("entropy:", ent)
 
     return tables, all_codes, all_labels
 
