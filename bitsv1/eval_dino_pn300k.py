@@ -95,7 +95,7 @@ def get_args_parser():
     parser.add_argument("--track_swan", action='store_true', help='log with swanlab')
 
     # INIT FOR FINETUNING
-    parser.add_argument('--hamming_radius', type=int, default=10, help='Radius for merging nearby hash codes')
+    parser.add_argument('--hamming_radius', type=int, default=2, help='Radius for merging nearby hash codes')
     parser.add_argument('--init_weights', type=str, default=None, help='Initialization weights for finetuning')
     return parser
 
@@ -318,7 +318,7 @@ def stats(model, data_loader, args):
 
 
 @torch.no_grad()
-def eval(model, data_loader, args):
+def merge_eval(model, data_loader, args):
 
     metric_logger = utils.MetricLogger(delimiter="  ")
     header = 'Eval'
@@ -481,6 +481,140 @@ def connected_components_hamming(bucket_dict, hash_length=256, radius=2):
             print(f"{concept_id} concepts discovered")
 
     return concept_dict
+
+
+
+def build_multi_probe_tables(codes,
+                             n_tables=8,
+                             bits_per_table=20,
+                             seed=0):
+    """
+    Parameters
+    ----------
+    codes : Tensor [N, B]
+        Binary codes (0/1)
+
+    Returns
+    -------
+    tables : list
+        Each entry is
+        {
+            "bits": Tensor,
+            "buckets": defaultdict(list)
+        }
+    """
+
+    g = torch.Generator()
+    g.manual_seed(seed)
+
+    B = codes.shape[1]
+
+    tables = []
+
+    for t in range(n_tables):
+
+        bits = torch.randperm(B, generator=g)[:bits_per_table]
+
+        buckets = defaultdict(list)
+
+        for idx, code in enumerate(codes):
+
+            key = tuple(code[bits].tolist())
+
+            buckets[key].append(idx)
+
+        tables.append({
+            "bits": bits,
+            "buckets": buckets
+        })
+
+    return tables
+
+
+@torch.no_grad()
+def eval(model, data_loader, args):
+
+    metric_logger = utils.MetricLogger(delimiter="  ")
+    header = "Eval"
+
+    model.eval()
+
+    all_codes = []
+    all_labels = []
+
+    for images, labels in metric_logger.log_every(data_loader, 1, header):
+
+        images = images.cuda(non_blocking=True)
+
+        output = model(images)
+
+        codes = (output > 0).int().cpu()
+
+        all_codes.append(codes)
+        all_labels.append(labels.cpu())
+
+    all_codes = torch.cat(all_codes)
+    all_labels = torch.cat(all_labels)
+
+    ############################################################
+    # Exact hash statistics
+    ############################################################
+
+    exact_bucket_dict = defaultdict(list)
+
+    for i, code in enumerate(all_codes):
+
+        exact_bucket_dict[tuple(code.tolist())].append(i)
+
+    bucket_sizes = np.array([len(v) for v in exact_bucket_dict.values()])
+
+    print("=" * 60)
+    print("Exact Hash Statistics")
+    print("=" * 60)
+    print(f"Dataset size          : {len(all_codes)}")
+    print(f"Hash length           : {all_codes.shape[1]}")
+    print(f"Occupied buckets      : {len(exact_bucket_dict)}")
+    print(f"Average bucket size   : {bucket_sizes.mean():.2f}")
+    print(f"Largest bucket        : {bucket_sizes.max()}")
+    print(f"Singleton buckets     : {(bucket_sizes==1).sum()}")
+    print("=" * 60)
+
+    ############################################################
+    # Multi-probe tables
+    ############################################################
+
+    tables = build_multi_probe_tables(
+        all_codes,
+        n_tables=args.n_tables,
+        bits_per_table=args.bits_per_table,
+        seed=args.seed,
+    )
+
+    print("\n" + "=" * 60)
+    print("Multi-Probe Statistics")
+    print("=" * 60)
+
+    for t, table in enumerate(tables):
+
+        bucket_sizes = np.array(
+            [len(v) for v in table["buckets"].values()]
+        )
+
+        probs = bucket_sizes / bucket_sizes.sum()
+        entropy = -(probs * np.log2(probs)).sum()
+
+        print(f"\nTable {t}")
+        print(f"Bits used            : {len(table['bits'])}")
+        print(f"Occupied buckets     : {len(table['buckets'])}")
+        print(f"Average bucket size  : {bucket_sizes.mean():.2f}")
+        print(f"Median bucket size   : {np.median(bucket_sizes):.2f}")
+        print(f"Largest bucket       : {bucket_sizes.max()}")
+        print(f"Singleton buckets    : {(bucket_sizes==1).sum()}")
+        print(f"Entropy              : {entropy:.3f}")
+
+    print("=" * 60)
+
+    return tables, all_codes, all_labels
 
 
 if __name__ == '__main__':
