@@ -22,7 +22,7 @@ import math
 import json
 from pathlib import Path
 
-from collections import defaultdict, deque
+from collections import defaultdict, Counter
 
 import numpy as np
 import pandas as pd
@@ -258,6 +258,23 @@ def eval_bits(args):
 
     tables, all_codes, all_labels = eval(model, data_loader, args)
 
+    budget = 10000
+
+    print("\nRandom baseline")
+    idx = sample_random(budget, len(all_labels))
+    evaluate_subset(idx, all_labels)
+    compare_to_dataset(idx, all_labels)
+
+    print("\nSingle-table sampling")
+    idx = sample_uniform_table(tables[0], budget)
+    evaluate_subset(idx, all_labels)
+    compare_to_dataset(idx, all_labels)
+
+    print("\nMulti-table sampling")
+    idx = sample_multi_tables(tables, budget)
+    evaluate_subset(idx, all_labels)
+    compare_to_dataset(idx, all_labels)
+
 
 def compute_bit_statistics(codes):
     """
@@ -472,6 +489,220 @@ def eval(model, data_loader, args):
         print("entropy:", ent)
 
     return tables, all_codes, all_labels
+
+
+#################### Sampling ####################
+
+
+def sample_random(n_samples, n_dataset): # random sampling baseline
+
+    return random.sample(range(n_dataset), n_samples)
+
+
+# def sample_uniform_table(table, n_samples): # one table sampling
+
+#     bucket_keys = list(table["buckets"].keys())
+
+#     random.shuffle(bucket_keys)
+
+#     selected = set()
+
+#     while len(selected) < n_samples:
+
+#         progress = False
+
+#         for key in bucket_keys:
+
+#             idx = random.choice(table["buckets"][key])
+
+#             selected.add(idx)
+
+#             progress = True
+
+#             if len(selected) == n_samples:
+#                 break
+
+#         if not progress:
+#             break
+
+#     return list(selected)
+
+
+def sample_uniform_table(table, budget): # one table sampling
+
+    # Copy buckets so we don't modify the originals
+    buckets = []
+
+    for bucket in table["buckets"].values():
+        bucket = bucket.copy()
+        random.shuffle(bucket)
+        buckets.append(bucket)
+
+    pointers = [0] * len(buckets)
+
+    selected = []
+
+    while len(selected) < budget:
+
+        progress = False
+
+        for i, bucket in enumerate(buckets):
+
+            if pointers[i] >= len(bucket):
+                continue
+
+            selected.append(bucket[pointers[i]])
+            pointers[i] += 1
+            progress = True
+
+            if len(selected) == budget:
+                break
+
+        if not progress:
+            break
+
+    return selected
+
+
+# def sample_multi_tables(tables, n_samples): # sampling across tables
+
+#     selected = set()
+
+#     while len(selected) < n_samples:
+
+#         progress = False
+
+#         for table in tables:
+
+#             bucket_keys = list(table["buckets"].keys())
+#             random.shuffle(bucket_keys)
+
+#             for key in bucket_keys:
+
+#                 idx = random.choice(table["buckets"][key])
+
+#                 if idx not in selected:
+#                     selected.add(idx)
+#                     progress = True
+
+#                 if len(selected) == n_samples:
+#                     break
+
+#             if len(selected) == n_samples:
+#                 break
+
+#         if not progress:
+#             break
+
+#     return list(selected)
+
+
+def sample_multi_tables(tables, budget): # sampling across tables
+
+    processed_tables = []
+
+    for table in tables:
+
+        buckets = []
+
+        for bucket in table["buckets"].values():
+            bucket = bucket.copy()
+            random.shuffle(bucket)
+            buckets.append(bucket)
+
+        processed_tables.append({
+            "buckets": buckets,
+            "ptr": [0] * len(buckets)
+        })
+
+    selected = set()
+
+    while len(selected) < budget:
+
+        progress = False
+
+        for table in processed_tables:
+
+            for i, bucket in enumerate(table["buckets"]):
+
+                ptr = table["ptr"][i]
+
+                if ptr >= len(bucket):
+                    continue
+
+                idx = bucket[ptr]
+                table["ptr"][i] += 1
+
+                if idx not in selected:
+                    selected.add(idx)
+                    progress = True
+
+                if len(selected) == budget:
+                    break
+
+            if len(selected) == budget:
+                break
+
+        if not progress:
+            break
+
+    return list(selected)
+
+
+def evaluate_subset(indices, labels):
+
+    subset_labels = labels[indices].numpy()
+
+    counts = Counter(subset_labels)
+
+    n_classes = int(labels.max()) + 1
+
+    hist = np.zeros(n_classes)
+
+    for c, v in counts.items():
+        hist[c] = v
+
+    probs = hist / hist.sum()
+
+    entropy = -(probs[probs > 0] *
+                np.log2(probs[probs > 0])).sum()
+
+    represented = np.sum(hist > 0)
+
+    print("=" * 60)
+    print(f"Subset size           : {len(indices)}")
+    print(f"Represented classes   : {represented}/{n_classes}")
+    print(f"Class entropy         : {entropy:.3f}")
+    print(f"Largest class         : {hist.max():.0f}")
+    print(f"Smallest non-zero     : {hist[hist>0].min():.0f}")
+    print("=" * 60)
+
+    return hist
+
+
+def compare_to_dataset(indices, labels):
+
+    subset = labels[indices].numpy()
+
+    n_classes = int(labels.max()) + 1
+
+    full_hist = np.bincount(labels.numpy(), minlength=n_classes)
+    subset_hist = np.bincount(subset, minlength=n_classes)
+
+    full_prob = full_hist / full_hist.sum()
+    subset_prob = subset_hist / subset_hist.sum()
+
+    tv = 0.5 * np.abs(full_prob - subset_prob).sum()
+
+    kl = np.sum(
+        subset_prob *
+        np.log((subset_prob + 1e-12) /
+               (full_prob + 1e-12))
+    )
+
+    print(f"TV distance : {tv:.4f}")
+    print(f"KL divergence: {kl:.4f}")
+
 
 
 if __name__ == '__main__':
