@@ -103,6 +103,9 @@ def get_args_parser():
     parser.add_argument('--bits_per_table', default=12, type=int, help='Number of bits per table.')
     parser.add_argument('--corr_penalty', default=0.3, type=float, help='Bit correlation penalty.')
     parser.add_argument('--usage_penalty', default=0.2, type=float, help='Bit usage penalty.')
+    ##
+    parser.add_argument('--n_pairs', default=50000, type=int, help='Number of random image pairs used to estimate intra-class and inter-class Hamming distance distributions.')
+    parser.add_argument('--n_queries', default=1000, type=int, help='Number of randomly selected query images used to estimate nearest neighbor purity in Hamming space.')
 
     return parser
 
