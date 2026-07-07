@@ -105,7 +105,7 @@ def get_args_parser():
     parser.add_argument('--usage_penalty', default=0.2, type=float, help='Bit usage penalty.')
     ##
     parser.add_argument('--n_pairs', default=50000, type=int, help='Number of random image pairs used to estimate intra-class and inter-class Hamming distance distributions.')
-    parser.add_argument('--n_queries', default=1000, type=int, help='Number of randomly selected query images used to estimate nearest neighbor purity in Hamming space.')
+    parser.add_argument('--n_queries', default=-1, type=int, help='Number of randomly selected query images used to estimate nearest neighbor purity in Hamming space.')
 
     return parser
 
@@ -399,34 +399,68 @@ def analyze_hamming_distances(codes,
 
     return intra, inter
 
-def nearest_neighbor_purity(codes, labels, n_queries=1000):
+
+def nearest_neighbor_purity(codes, labels, n_queries=None):
 
     N = len(labels)
 
+    if n_queries is None or n_queries >= N:
+        queries = range(N)
+    else:
+        queries = random.sample(range(N), n_queries)
+
     correct = 0
 
-    for _ in range(n_queries):
-
-        q = random.randrange(N)
+    for q in queries:
 
         d = (codes != codes[q]).sum(dim=1)
-
-        d[q] = 100000
+        d[q] = 10**9
 
         nn = torch.argmin(d).item()
 
         if labels[nn] == labels[q]:
             correct += 1
 
-    acc = correct / n_queries
+    acc = correct / len(queries)
 
     print("="*60)
     print("Nearest Neighbor Purity")
     print("="*60)
-    print(acc)
+    print(f"Queries : {len(queries)}")
+    print(f"Purity  : {acc:.4f}")
     print("="*60)
 
     return acc
+
+
+# def nearest_neighbor_purity(codes, labels, n_queries=1000):
+
+#     N = len(labels)
+
+#     correct = 0
+
+#     for _ in range(n_queries):
+
+#         q = random.randrange(N)
+
+#         d = (codes != codes[q]).sum(dim=1)
+
+#         d[q] = 100000
+
+#         nn = torch.argmin(d).item()
+
+#         if labels[nn] == labels[q]:
+#             correct += 1
+
+#     acc = correct / n_queries
+
+#     print("="*60)
+#     print("Nearest Neighbor Purity")
+#     print("="*60)
+#     print(acc)
+#     print("="*60)
+
+#     return acc
 
 
 if __name__ == '__main__':
