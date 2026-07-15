@@ -14,11 +14,9 @@ class VitwithDINOHead(nn.ModuleDict):
         self.backbone = vit
         self.dino_head = dino_head
     def forward(self, x):
-        output = self.backbone(x)["x_norm_clstoken"]
-        return {"x_norm_clstoken": output}
+        return self.backbone(x)
     def forward_binarize(self, x):
-        binarized_output = self.dino_head(x)
-        return {"x_binarized_clstoken": binarized_output}
+        return self.dino_head(x)
     
 
 

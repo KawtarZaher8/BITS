@@ -30,7 +30,7 @@ def extract(encoder, support_loader, query_loader, args):
         support_dict[info] = []
     with torch.no_grad():
         for images, labels in tqdm(support_loader, desc="Extracting support features"):
-            features = encoder(images.to(args.device))["x_norm_clstoken"]
+            features = encoder(images.to(args.device))
             support_dict["features"].append(features.cpu())
             support_dict["labels"].append(labels)
     for info in ["features", "labels"]:
@@ -41,7 +41,7 @@ def extract(encoder, support_loader, query_loader, args):
             support_dict[info] = []
         loader = DataLoader(TensorDataset(support_dict["features"]), batch_size=args.batch_size, shuffle=False, num_workers=4, drop_last=False)
         for (f, ) in tqdm(loader, desc="Extracting support codes"):
-            logits = encoder.forward_binarize(f.to(args.device))["x_binarized_clstoken"]
+            logits = encoder.forward_binarize(f.to(args.device))
             support_dict["logits"].append(logits.cpu())
             codes = (logits > 0.0).to(dtype=logits.dtype)
             support_dict["codes"].append(codes.cpu())
@@ -53,7 +53,7 @@ def extract(encoder, support_loader, query_loader, args):
         query_dict[info] = []
     with torch.no_grad():
         for images, labels in tqdm(query_loader, desc="Extracting query features"):
-            features = encoder(images.to(args.device))["x_norm_clstoken"]
+            features = encoder(images.to(args.device))
             query_dict["features"].append(features.cpu())
             query_dict["labels"].append(labels)
     for info in ["features", "labels"]:
@@ -64,7 +64,7 @@ def extract(encoder, support_loader, query_loader, args):
             query_dict[info] = []
         loader = DataLoader(TensorDataset(query_dict["features"]), batch_size=args.batch_size, shuffle=False, num_workers=4, drop_last=False)
         for (f, ) in tqdm(loader, desc="Extracting query codes"):
-            logits = encoder.forward_binarize(f.to(args.device))["x_binarized_clstoken"]
+            logits = encoder.forward_binarize(f.to(args.device))
             query_dict["logits"].append(logits.cpu())
             codes = (logits > 0.0).to(dtype=logits.dtype)
             query_dict["codes"].append(codes.cpu())
@@ -155,7 +155,7 @@ if __name__ == "__main__":
     state_dict = {k.removeprefix(f"_orig_mod."): v for k, v in state_dict.items() if k.startswith("_orig_mod.")}
     # state_dict = {k.removeprefix(f"module."): v for k, v in state_dict.items() if k.startswith("module.")}
     state_dict = {k.replace("head.", "dino_head."): v for k, v in state_dict.items()}
-    state_dict = {k.replace(f".head{args.use_head}.", "."): v for k, v in state_dict.items()}
+    # state_dict = {k.replace(f".head{args.use_head}.", "."): v for k, v in state_dict.items()}
 
     def remap_key(k):
         return re.sub(r"blocks\.\d+\.(?=\d+)", "blocks.", k)
@@ -239,7 +239,7 @@ if __name__ == "__main__":
     results = {}
 
     ### Retrieval using cont features
-    retrieved_ids = get_retrieved_ids(support_dict, query_dict, "cont", map_k, args)
+    retrieved_ids = get_retrieved_ids(support_dict, query_dict, "cont", map_k)
     map_one, map_all = compute_MAP(support_dict["labels"], query_dict["labels"], retrieved_ids, map_k)
     res = f"{args.data_dir.split('/')[-1]} - continuous - MAP@{map_k} (one common object) = {round(map_one*100, 2)} - MAP@{map_k} (all objects) = {round(map_all*100, 2)}"
     print(res)
@@ -263,7 +263,7 @@ if __name__ == "__main__":
                     for key in ["logits", "codes"]:
                         support_dict_copy[key] = support_dict_copy[key][:, selected_bits]
                         query_dict_copy[key]   = query_dict_copy[key][:, selected_bits]
-                    retrieved_ids = get_retrieved_ids(support_dict_copy, query_dict_copy, retrieval_type, map_k, args)
+                    retrieved_ids = get_retrieved_ids(support_dict_copy, query_dict_copy, retrieval_type, map_k)
                     map_one_, map_all_ = compute_MAP(support_dict["labels"], query_dict["labels"], retrieved_ids, map_k)
                     map_one_lst.append(map_one_)
                     map_all_lst.append(map_all_)
@@ -274,7 +274,7 @@ if __name__ == "__main__":
                 print(res)
                 results[retrieval_type] = res
 
-    results_path, epoch = args.pretrained_weights.rsplit("/", 1)
+    results_path, epoch = args.pretrained_model.rsplit("/", 1)
     epoch = epoch.replace(".pth", "")
     with open(os.path.join(results_path, f"retrieval_{args.data_dir.split('/')[-1]}_{epoch}.json"), "a") as f:
         for k, v in results.items():
