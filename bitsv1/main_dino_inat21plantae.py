@@ -165,36 +165,95 @@ def get_args_parser():
 class INat21PlantaeDataset(torch.utils.data.Dataset):
 
     def __init__(self, root, split, transform=None):
-
         self.root = root
-        self.split = split
         self.transform = transform
 
-        with open(os.path.join(self.root, f"{split}.json"), "r") as f:
+        with open(os.path.join(root, f"{split}.json"), "r") as f:
             data = json.load(f)
 
+        # image_id -> file_name
         image_map = {img["id"]: img["file_name"] for img in data["images"]}
 
-        self.samples = [
-            (image_map[ann["image_id"]], ann["category_id"])
-            for ann in data["annotations"]
-        ]
+        # Keep only Plantae categories
+        plant_category_ids = {
+            cat["id"]
+            for cat in data["categories"]
+            if cat.get("kingdom", "").lower() == "plantae"
+        }
+
+        # Remap category ids to contiguous labels [0, N-1]
+        plant_category_ids = sorted(plant_category_ids)
+        label_map = {
+            cat_id: idx
+            for idx, cat_id in enumerate(plant_category_ids)
+        }
+
+        self.samples = []
+        for ann in data["annotations"]:
+            cat_id = ann["category_id"]
+            if cat_id not in label_map:
+                continue
+
+            self.samples.append(
+                (
+                    image_map[ann["image_id"]],
+                    label_map[cat_id],
+                )
+            )
+
+        print(f"Loaded {len(self.samples)} plant images.")
+        print(f"Found {len(label_map)} plant classes.")
 
     def __len__(self):
         return len(self.samples)
 
     def __getitem__(self, idx):
-
         file_name, label = self.samples[idx]
 
-        img_path = os.path.join(self.root, self.split, file_name)
+        # file_name already starts with train/ or val/
+        img_path = os.path.join(self.root, file_name)
 
         image = Image.open(img_path).convert("RGB")
 
-        if self.transform:
+        if self.transform is not None:
             image = self.transform(image)
 
-        return image, torch.tensor(label, dtype=torch.long)
+        return image, label
+    
+
+# class INat21PlantaeDataset(torch.utils.data.Dataset):
+
+#     def __init__(self, root, split, transform=None):
+
+#         self.root = root
+#         self.split = split
+#         self.transform = transform
+
+#         with open(os.path.join(self.root, f"{split}.json"), "r") as f:
+#             data = json.load(f)
+
+#         image_map = {img["id"]: img["file_name"] for img in data["images"]}
+
+#         self.samples = [
+#             (image_map[ann["image_id"]], ann["category_id"])
+#             for ann in data["annotations"]
+#         ]
+
+#     def __len__(self):
+#         return len(self.samples)
+
+#     def __getitem__(self, idx):
+
+#         file_name, label = self.samples[idx]
+
+#         img_path = os.path.join(self.root, file_name)
+
+#         image = Image.open(img_path).convert("RGB")
+
+#         if self.transform:
+#             image = self.transform(image)
+
+#         return image, torch.tensor(label, dtype=torch.long)
         
 
 def train_dino(args):
