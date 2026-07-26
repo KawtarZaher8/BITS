@@ -209,30 +209,30 @@ class INat21PlantaeDataset(torch.utils.data.Dataset):
 
     # def __getitem__(self, idx):
     #     file_name, label = self.samples[idx]
-
-    #     # file_name already starts with train/ or val/
     #     img_path = os.path.join(self.root, file_name)
 
-    #     image = Image.open(img_path).convert("RGB")
-
-    #     if self.transform is not None:
-    #         image = self.transform(image)
-
-    #     return image, label
-
+    #     try:
+    #         image = Image.open(img_path).convert("RGB")
+    #         if self.transform is not None:
+    #             image = self.transform(image)
+    #         return image, label
+    #     except Exception as e:
+    #         print(f"Skipping {img_path}: {e}")
+    #         return self.__getitem__((idx + 1) % len(self.samples))
+    
     def __getitem__(self, idx):
         file_name, label = self.samples[idx]
+
+        # file_name already starts with train/ or val/
         img_path = os.path.join(self.root, file_name)
 
-        try:
-            image = Image.open(img_path).convert("RGB")
-            if self.transform is not None:
-                image = self.transform(image)
-            return image, label
-        except Exception as e:
-            print(f"Skipping {img_path}: {e}")
-            return self.__getitem__((idx + 1) % len(self.samples))
-    
+        image = Image.open(img_path).convert("RGB")
+
+        if self.transform is not None:
+            image = self.transform(image)
+
+        return image, label
+
 
 # class INat21PlantaeDataset(torch.utils.data.Dataset):
 
