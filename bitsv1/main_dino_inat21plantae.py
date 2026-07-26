@@ -207,18 +207,31 @@ class INat21PlantaeDataset(torch.utils.data.Dataset):
     def __len__(self):
         return len(self.samples)
 
+    # def __getitem__(self, idx):
+    #     file_name, label = self.samples[idx]
+
+    #     # file_name already starts with train/ or val/
+    #     img_path = os.path.join(self.root, file_name)
+
+    #     image = Image.open(img_path).convert("RGB")
+
+    #     if self.transform is not None:
+    #         image = self.transform(image)
+
+    #     return image, label
+
     def __getitem__(self, idx):
         file_name, label = self.samples[idx]
-
-        # file_name already starts with train/ or val/
         img_path = os.path.join(self.root, file_name)
 
-        image = Image.open(img_path).convert("RGB")
-
-        if self.transform is not None:
-            image = self.transform(image)
-
-        return image, label
+        try:
+            image = Image.open(img_path).convert("RGB")
+            if self.transform is not None:
+                image = self.transform(image)
+            return image, label
+        except Exception as e:
+            print(f"Skipping {img_path}: {e}")
+            return self.__getitem__((idx + 1) % len(self.samples))
     
 
 # class INat21PlantaeDataset(torch.utils.data.Dataset):
@@ -509,11 +522,11 @@ def train_one_epoch(student, teacher, teacher_without_ddp, dino_loss, data_loade
         with torch.cuda.amp.autocast(fp16_scaler is not None):
             teacher_output = teacher(images[:2])  # only the 2 global views pass through the teacher
             ###
-            print(type(images))
-            for i, x in enumerate(images):
-                print(i, x.shape, x.dtype, x.device)
+            # print(type(images))
+            # for i, x in enumerate(images):
+            #     print(i, x.shape, x.dtype, x.device)
+            # quit()
             ###
-            quit()
             student_output = student(images)
             if args.train_recipe == "dino":
                 loss = dino_loss(student_output, teacher_output, epoch)
