@@ -508,6 +508,12 @@ def train_one_epoch(student, teacher, teacher_without_ddp, dino_loss, data_loade
         # teacher and student forward passes + compute dino loss
         with torch.cuda.amp.autocast(fp16_scaler is not None):
             teacher_output = teacher(images[:2])  # only the 2 global views pass through the teacher
+            ###
+            print(type(images))
+            for i, x in enumerate(images):
+                print(i, x.shape, x.dtype, x.device)
+            ###
+            quit()
             student_output = student(images)
             if args.train_recipe == "dino":
                 loss = dino_loss(student_output, teacher_output, epoch)
