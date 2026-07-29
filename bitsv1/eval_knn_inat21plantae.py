@@ -24,6 +24,8 @@ from torchvision import datasets
 from torchvision import transforms as pth_transforms
 from torchvision import models as torchvision_models
 
+from main_dino_inat21plantae import INat21PlantaeDataset
+
 import utils
 import vision_transformer as vits
 import json
@@ -187,64 +189,65 @@ def knn_classifier(train_features, train_labels, test_features, test_labels, k, 
     return top1, top5
 
 
+# from PIL import Image
 
-class INat21PlantaeDataset(torch.utils.data.Dataset):
+# class INat21PlantaeDataset(torch.utils.data.Dataset):
 
-    def __init__(self, root, split, transform=None):
-        self.root = root
-        self.transform = transform
+#     def __init__(self, root, split, transform=None):
+#         self.root = root
+#         self.transform = transform
 
-        with open(os.path.join(root, f"{split}.json"), "r") as f:
-            data = json.load(f)
+#         with open(os.path.join(root, f"{split}.json"), "r") as f:
+#             data = json.load(f)
 
-        # image_id -> file_name
-        image_map = {img["id"]: img["file_name"] for img in data["images"]}
+#         # image_id -> file_name
+#         image_map = {img["id"]: img["file_name"] for img in data["images"]}
 
-        # Keep only Plantae categories
-        plant_category_ids = {
-            cat["id"]
-            for cat in data["categories"]
-            if cat.get("kingdom", "").lower() == "plantae"
-        }
+#         # Keep only Plantae categories
+#         plant_category_ids = {
+#             cat["id"]
+#             for cat in data["categories"]
+#             if cat.get("kingdom", "").lower() == "plantae"
+#         }
 
-        # Remap category ids to contiguous labels [0, N-1]
-        plant_category_ids = sorted(plant_category_ids)
-        label_map = {
-            cat_id: idx
-            for idx, cat_id in enumerate(plant_category_ids)
-        }
+#         # Remap category ids to contiguous labels [0, N-1]
+#         plant_category_ids = sorted(plant_category_ids)
+#         label_map = {
+#             cat_id: idx
+#             for idx, cat_id in enumerate(plant_category_ids)
+#         }
 
-        self.samples = []
-        for ann in data["annotations"]:
-            cat_id = ann["category_id"]
-            if cat_id not in label_map:
-                continue
+#         self.samples = []
+#         for ann in data["annotations"]:
+#             cat_id = ann["category_id"]
+#             if cat_id not in label_map:
+#                 continue
 
-            self.samples.append(
-                (
-                    image_map[ann["image_id"]],
-                    label_map[cat_id],
-                )
-            )
+#             self.samples.append(
+#                 (
+#                     image_map[ann["image_id"]],
+#                     label_map[cat_id],
+#                 )
+#             )
 
-        print(f"Loaded {len(self.samples)} plant images.")
-        print(f"Found {len(label_map)} plant classes.")
+#         print(f"Loaded {len(self.samples)} plant images.")
+#         print(f"Found {len(label_map)} plant classes.")
 
-    def __len__(self):
-        return len(self.samples)
+#     def __len__(self):
+#         return len(self.samples)
     
-    def __getitem__(self, idx):
-        file_name, label = self.samples[idx]
+#     def __getitem__(self, idx):
+#         file_name, label = self.samples[idx]
 
-        # file_name already starts with train/ or val/
-        img_path = os.path.join(self.root, file_name)
+#         # file_name already starts with train/ or val/
+#         img_path = os.path.join(self.root, file_name)
 
-        image = Image.open(img_path).convert("RGB")
+#         image = Image.open(img_path).convert("RGB")
 
-        if self.transform is not None:
-            image = self.transform(image)
+#         if self.transform is not None:
+#             image = self.transform(image)
 
-        return image, label
+#         return image, label
 
 
 
