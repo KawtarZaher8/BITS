@@ -285,7 +285,7 @@ if __name__ == '__main__':
         distributed training; see https://pytorch.org/docs/stable/distributed.html""")
     parser.add_argument("--local_rank", default=0, type=int, help="Please ignore and do not set this argument.")
     parser.add_argument('--data_path', default='/path/to/imagenet/', type=str)
-    parser.add_argument('--num_classes', type=int, default=1000)
+    parser.add_argument('--num_classes', type=int, default=4271)
     args = parser.parse_args()
 
     utils.init_distributed_mode(args)
