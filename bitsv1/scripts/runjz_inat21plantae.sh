@@ -51,11 +51,25 @@ export TRITON_CACHE_DIR=/tmp/triton_${SLURM_JOB_ID}_${SLURM_PROCID}
 
 
 
+# torchrun \
+#     --nnodes=1 \
+#     --nproc_per_node=4 \
+#     --master_port=$((10000 + SLURM_JOB_ID % 50000)) \
+#     bitsv1/main_dino_pn300k.py \
+#     --arch vit_base --patch_size 16 --batch_size_per_gpu 64 --local_crops_number 10 \
+#     --train_recipe bits --reset true --resethead_epoch_freq 10 --resethead_epoch_start 0 \
+#     --eps 0.05 --coeff 1 --clip_grad 1.0 --mcr_coeff 0.1 --min_lr 0.00005 \
+#     --output_dir /lustre/fsn1/projects/rech/oyu/ufm82pm/bits_exps_inat21plantae/ \
+#     --data_path /lustre/fsn1/projects/rech/oyu/ufm82pm/inat21_image \
+#     --compile False
+
+
+
 torchrun \
     --nnodes=1 \
     --nproc_per_node=4 \
     --master_port=$((10000 + SLURM_JOB_ID % 50000)) \
-    bitsv1/main_dino_pn300k.py \
+    bitsv1/main_dino_inat21plantae.py \
     --arch vit_base --patch_size 16 --batch_size_per_gpu 64 --local_crops_number 10 \
     --train_recipe bits --reset true --resethead_epoch_freq 10 --resethead_epoch_start 0 \
     --eps 0.05 --coeff 1 --clip_grad 1.0 --mcr_coeff 0.1 --min_lr 0.00005 \
