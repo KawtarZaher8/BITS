@@ -162,43 +162,127 @@ def get_args_parser():
     return parser
 
 
+# class PlantCLEFDataset(torch.utils.data.Dataset):
+
+#     def __init__(self, root, split, transform=None):
+#         self.root = root
+#         self.transform = transform
+
+#         csv_path = os.path.join(
+#             root,
+#             "PlantCLEF2024singleplanttrainingdata.csv"
+#         )
+
+#         # PlantCLEF CSV uses ';' as separator
+#         df = pd.read_csv(
+#             csv_path,
+#             sep=";",
+#             low_memory=False,
+#         )
+
+#         # Keep requested split
+#         df = df[df["learn_tag"] == split]
+
+#         # ---------------------------------------------------------
+#         # Create a consistent species_id -> contiguous label mapping
+#         # ---------------------------------------------------------
+#         #
+#         # IMPORTANT:
+#         # The mapping must be the same for train/val/test.
+#         # Therefore we build it from the complete CSV, not just
+#         # the current split.
+#         #
+#         all_species_ids = sorted(
+#             pd.read_csv(
+#                 csv_path,
+#                 sep=";",
+#                 usecols=["species_id"],
+#                 low_memory=False,
+#             )["species_id"]
+#             .dropna()
+#             .unique()
+#         )
+
+#         self.label_map = {
+#             int(species_id): idx
+#             for idx, species_id in enumerate(all_species_ids)
+#         }
+
+#         # ---------------------------------------------------------
+#         # Build samples
+#         # ---------------------------------------------------------
+#         self.samples = []
+
+#         for _, row in df.iterrows():
+
+#             species_id = int(row["species_id"])
+
+#             self.samples.append(
+#                 (
+#                     row["image_name"],
+#                     self.label_map[species_id],
+#                 )
+#             )
+
+#         print(f"Loaded {len(self.samples)} {split} images.")
+#         print(f"Found {len(self.label_map)} plant classes.")
+
+#     def __len__(self):
+#         return len(self.samples)
+
+#     def __getitem__(self, idx):
+
+#         file_name, label = self.samples[idx]
+
+#         img_path = os.path.join(
+#             self.root,
+#             file_name,
+#         )
+
+#         image = Image.open(img_path).convert("RGB")
+
+#         if self.transform is not None:
+#             image = self.transform(image)
+
+#         return image, label
+
 class PlantCLEFDataset(torch.utils.data.Dataset):
 
     def __init__(self, root, split, transform=None):
         self.root = root
         self.transform = transform
 
+        # ---------------------------------------------------------
+        # Paths
+        # ---------------------------------------------------------
         csv_path = os.path.join(
             root,
             "PlantCLEF2024singleplanttrainingdata.csv"
         )
 
-        # PlantCLEF CSV uses ';' as separator
+        self.image_root = os.path.join(
+            root,
+            "images_max_side_800"
+        )
+
+        # ---------------------------------------------------------
+        # Load CSV
+        # ---------------------------------------------------------
         df = pd.read_csv(
             csv_path,
             sep=";",
             low_memory=False,
         )
 
-        # Keep requested split
-        df = df[df["learn_tag"] == split]
-
         # ---------------------------------------------------------
-        # Create a consistent species_id -> contiguous label mapping
-        # ---------------------------------------------------------
+        # Build a GLOBAL species_id -> contiguous label mapping
         #
         # IMPORTANT:
-        # The mapping must be the same for train/val/test.
-        # Therefore we build it from the complete CSV, not just
-        # the current split.
-        #
-        all_species_ids = sorted(
-            pd.read_csv(
-                csv_path,
-                sep=";",
-                usecols=["species_id"],
-                low_memory=False,
-            )["species_id"]
+        # The mapping is built from the complete dataset, not from
+        # the current split, so train/val/test use identical labels.
+        # ---------------------------------------------------------
+        all_species_ids = np.sort(
+            df["species_id"]
             .dropna()
             .unique()
         )
@@ -208,21 +292,47 @@ class PlantCLEFDataset(torch.utils.data.Dataset):
             for idx, species_id in enumerate(all_species_ids)
         }
 
+        # Reverse mapping can be useful later
+        self.idx_to_species_id = {
+            idx: species_id
+            for species_id, idx in self.label_map.items()
+        }
+
+        # ---------------------------------------------------------
+        # Keep requested split
+        # ---------------------------------------------------------
+        df = df[df["learn_tag"] == split]
+
         # ---------------------------------------------------------
         # Build samples
+        #
+        # Images are stored as:
+        #
+        # images_max_side_800/
+        #     <species_id>/
+        #         <image_name>
+        #
+        # Example:
+        #
+        # images_max_side_800/1355868/abcdef....jpg
         # ---------------------------------------------------------
-        self.samples = []
+        species_ids = df["species_id"].to_numpy()
+        image_names = df["image_name"].to_numpy()
 
-        for _, row in df.iterrows():
-
-            species_id = int(row["species_id"])
-
-            self.samples.append(
-                (
-                    row["image_name"],
-                    self.label_map[species_id],
-                )
+        self.samples = [
+            (
+                os.path.join(
+                    self.image_root,
+                    str(int(species_id)),
+                    image_name,
+                ),
+                self.label_map[int(species_id)],
             )
+            for image_name, species_id in zip(
+                image_names,
+                species_ids,
+            )
+        ]
 
         print(f"Loaded {len(self.samples)} {split} images.")
         print(f"Found {len(self.label_map)} plant classes.")
@@ -232,12 +342,7 @@ class PlantCLEFDataset(torch.utils.data.Dataset):
 
     def __getitem__(self, idx):
 
-        file_name, label = self.samples[idx]
-
-        img_path = os.path.join(
-            self.root,
-            file_name,
-        )
+        img_path, label = self.samples[idx]
 
         image = Image.open(img_path).convert("RGB")
 
