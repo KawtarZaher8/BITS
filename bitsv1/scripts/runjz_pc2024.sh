@@ -32,12 +32,12 @@ export TRITON_CACHE_DIR=/tmp/triton_${SLURM_JOB_ID}_${SLURM_PROCID}
 # ------------------------------------------------------------
 # Distributed setup
 # ------------------------------------------------------------
-# export MASTER_ADDR=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | head -n 1)
-# export MASTER_PORT=29500
-# export MASTER_PORT=$((10000 + SLURM_JOB_ID % 50000))
-# export WORLD_SIZE=$SLURM_NTASKS
-# export RANK=$SLURM_PROCID
-# export LOCAL_RANK=$SLURM_LOCALID
+export MASTER_ADDR=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | head -n 1)
+export MASTER_PORT=29500
+export MASTER_PORT=$((10000 + SLURM_JOB_ID % 50000))
+export WORLD_SIZE=$SLURM_NTASKS
+export RANK=$SLURM_PROCID
+export LOCAL_RANK=$SLURM_LOCALID
 
 # ------------------------------------------------------------
 # Run training
