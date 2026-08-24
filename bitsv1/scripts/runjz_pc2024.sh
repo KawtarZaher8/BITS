@@ -41,7 +41,7 @@ export TRITON_CACHE_DIR=/tmp/triton_${SLURM_JOB_ID}_${SLURM_PROCID}
 
 export MASTER_ADDR=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | head -n 1)
 export MASTER_PORT=$((20000 + SLURM_JOB_ID % 20000))
-# export WORLD_SIZE=$SLURM_NTASKS
+export WORLD_SIZE=$SLURM_NTASKS
 # export RANK=$SLURM_PROCID
 # export LOCAL_RANK=$SLURM_LOCALID
 
