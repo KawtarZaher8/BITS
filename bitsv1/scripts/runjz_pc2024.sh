@@ -46,5 +46,5 @@ export TRITON_CACHE_DIR=/tmp/triton_${SLURM_JOB_ID}_${SLURM_PROCID}
 srun python3 bitsv1/main_dino_pc2024.py \
     --arch vit_base --patch_size 16 --batch_size_per_gpu 64 --local_crops_number 10 \
     --train_recipe bits --eps 0.05 --coeff 1 --clip_grad 1.0 --mcr_coeff 0.1 --min_lr 0.00005 \
-    --output_dir /lustre/fsn1/projects/rech/oyu/ufm82pm/bits_exps/ \
-    --data_path /lustre/fsn1/projects/rech/oyu/ufm82pm/plantnet300kv2/
+    --output_dir /lustre/fsn1/projects/rech/oyu/ufm82pm/bits_exps_plantclef2024/ \
+    --data_path /lustre/fsn1/projects/rech/oyu/ufm82pm/PlantCLEF2024/
