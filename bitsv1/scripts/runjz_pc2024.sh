@@ -3,9 +3,9 @@
 #SBATCH -A oyu@h100
 #SBATCH -C h100
 #SBATCH --nodes=1
-#SBATCH --ntasks=1
-#SBATCH --ntasks-per-node=1
-#SBATCH --cpus-per-task=10
+#SBATCH --ntasks=1 # <- was 4 / 1
+#SBATCH --ntasks-per-node=1 # <- was 4 / 1
+#SBATCH --cpus-per-task=40 # <- was 10 / 40
 #SBATCH --gres=gpu:4
 #SBATCH --hint=nomultithread
 #SBATCH --time=20:00:00
